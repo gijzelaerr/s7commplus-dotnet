@@ -1,0 +1,16 @@
+# Changelog
+
+## Unreleased
+
+First release: a .NET 8 and .NET 10 port of the s7commplus-python client.
+
+- Plain V1, V1 SessionKey (S7-1200, S7-1500 and PLCSIM key families, with key probing and
+  renewal), V3 integrity and TLS 1.3 (V2/V3) sessions; legacy and new password legitimation,
+  UMAC users.
+- Data block and area reads and writes, split to the PLC's request limits.
+- Browsing, tags by name, typed values (structs, arrays, DTL), the tag catalog refresh.
+- Data subscriptions with callbacks, alarms, CPU state, RUN/STOP, identification and clock.
+- Program objects, block properties, explore XML and TIA comments; the LGPL preset dictionaries
+  in the separate `S7CommPlus.ZlibDictionaries` package.
+- Reconnect, resubscribe and auto-reconnect for reads.
+- A decoder oracle that passes all 44 kinds of the s7commplus-lean conformance corpus.

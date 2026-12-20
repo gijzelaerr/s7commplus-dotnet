@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <RootNamespace>S7CommPlus</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <PackageId>S7CommPlus</PackageId>
+    <Description>A pure .NET client for the Siemens S7CommPlus protocol of S7-1200 and S7-1500 PLCs.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageTags>siemens;s7;s7commplus;plc;s7-1200;s7-1500</PackageTags>
+    <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.6.2" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.3" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <None Include="../../LICENSE-HarpoS7" Pack="true" PackagePath="/" />
+    <InternalsVisibleTo Include="S7CommPlus.Tests" />
+    <EmbeddedResource Include="devices.tsv" LogicalName="S7CommPlus.devices.tsv" />
+    <InternalsVisibleTo Include="s7commplus-dotnet-decode" />
+  </ItemGroup>
+</Project>

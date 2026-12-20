@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# The account runs at most five macOS jobs at once: a newer push cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build and test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # macOS runners are scarce on this account: pull requests run on Linux and Windows only.
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest", "windows-latest"]') || fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install the Python s7commplus emulator at EMULATOR_PIN
+        run: python -m pip install "s7commplus @ git+https://github.com/gijzelaerr/s7commplus-python@$(cat EMULATOR_PIN)"
+      - name: Build
+        run: dotnet build S7CommPlus.sln -c Release
+      - name: Unit tests and the client against the emulator
+        env:
+          S7COMMPLUS_PYTHON: python
+          S7COMMPLUS_REQUIRE_EMULATOR: "1"
+        run: dotnet test S7CommPlus.sln -c Release --no-build
+      - name: Fetch the conformance corpus at CORPUS_PIN
+        run: |
+          git clone --quiet https://github.com/gijzelaerr/s7commplus-lean .corpus
+          git -C .corpus checkout --quiet "$(cat CORPUS_PIN)"
+      - name: The decoder oracle passes the conformance corpus
+        run: |
+          for framework in net8.0 net10.0; do
+            python .corpus/integration/conformance.py check-oracle --kinds "$(cat CORPUS_KINDS)" \
+              dotnet "src/S7CommPlus.Oracle/bin/Release/$framework/s7commplus-dotnet-decode.dll"
+          done
+      - name: Pack
+        run: dotnet pack S7CommPlus.sln -c Release --no-build -o artifacts

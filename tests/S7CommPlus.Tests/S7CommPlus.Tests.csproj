@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>S7CommPlus</RootNamespace>
+    <NoWarn>$(NoWarn);xUnit1013;CS1591;xUnit2000;xUnit2002;xUnit2003;xUnit2004;xUnit2009;xUnit2012;xUnit2013;xUnit2017</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+    <PackageReference Include="Xunit.SkippableFact" Version="1.5.23" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\S7CommPlus\S7CommPlus.csproj" />
+    <ProjectReference Include="..\..\src\S7CommPlus.Oracle\S7CommPlus.Oracle.csproj" />
+    <ProjectReference Include="..\..\src\S7CommPlus.ZlibDictionaries\S7CommPlus.ZlibDictionaries.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Resources\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

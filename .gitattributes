@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.bin binary
+# the dictionaries are identified by their Adler-32: never convert line endings
+src/S7CommPlus.ZlibDictionaries/zlib_dicts/** -text

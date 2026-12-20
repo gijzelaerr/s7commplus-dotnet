@@ -1,0 +1,8 @@
+bin/
+obj/
+/artifacts/
+.corpus/
+__pycache__/
+*.user
+.vs/
+TestResults/
