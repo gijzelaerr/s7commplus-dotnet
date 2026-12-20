@@ -1,3 +1,80 @@
 # s7commplus-dotnet
 
-A pure .NET client for the Siemens S7CommPlus protocol of S7-1200 and S7-1500 PLCs.
+[![CI](https://github.com/gijzelaerr/s7commplus-dotnet/actions/workflows/ci.yml/badge.svg)](https://github.com/gijzelaerr/s7commplus-dotnet/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+A pure .NET client for the Siemens S7CommPlus protocol, used by S7-1200 and S7-1500 PLCs.
+It targets .NET 8 and .NET 10 and depends only on BouncyCastle (for TLS) and
+Microsoft.Extensions.Logging.Abstractions.
+
+It is a port of the Python [s7commplus-python](https://github.com/gijzelaerr/s7commplus-python) client,
+with the same features: plain, SessionKey and TLS sessions, password legitimation, data block and
+tag access, browsing, typed values, subscriptions, alarms, and CPU state, identification and
+clock. Its decoders are checked against the
+[s7commplus-lean](https://github.com/gijzelaerr/s7commplus-lean) conformance corpus.
+
+> [!WARNING]
+> This is an unofficial implementation, not a Siemens product, and it has been tested
+> against the s7commplus-python emulator only. Use it only with an isolated,
+> non-safety-critical controller.
+
+## Install
+
+```console
+dotnet add package S7CommPlus
+```
+
+`S7CommPlus.ZlibDictionaries` (LGPL-3.0) adds the preset dictionaries that TIA comments and
+block interface descriptions need; see the [usage guide](docs/usage.md#program-information).
+
+## Quick start
+
+```csharp
+using S7CommPlus;
+
+using Client client = new Client();
+client.Connect("192.168.1.10", 102);
+byte[] data = client.DbRead(1, 0, 4);
+client.DbWrite(1, 0, new byte[] {1, 2, 3, 4});
+object speed = client.ReadValue("Motor.Speed"); // a name that Browse() lists
+```
+
+## Documentation
+
+- [Usage guide](docs/usage.md): connecting, TLS, reading and writing, tags, subscriptions, alarms
+- [Development](docs/development.md): building, the emulator tests and the conformance corpus
+- [Releasing](docs/releasing.md)
+- [Changelog](CHANGELOG.md)
+
+## Related projects
+
+This project is one of a family of open-source Siemens S7 libraries and tools:
+
+**Classic S7 (S7-300/400, and PUT/GET on S7-1200/1500)**
+
+- [python-snap7](https://github.com/gijzelaerr/python-snap7): Python client, server emulator and tools (`pip install python-snap7`).
+- [s7-lean](https://github.com/gijzelaerr/s7-lean): Lean 4 implementation with machine-checked codec properties; its conformance corpus checks python-snap7.
+
+**S7CommPlus (S7-1200/1500)**
+
+- [s7commplus-python](https://github.com/gijzelaerr/s7commplus-python): Python client and server emulator (`pip install s7commplus`); the behavioural reference for the other implementations.
+- [s7commplus-lean](https://github.com/gijzelaerr/s7commplus-lean): Lean 4 implementation with machine-checked codec properties; its conformance corpus checks the other implementations.
+- [s7commplus-c](https://github.com/gijzelaerr/s7commplus-c): C11 client with a header-only C++17 wrapper.
+- [s7commplus-go](https://github.com/gijzelaerr/s7commplus-go): Go client.
+- [s7commplus-rust](https://github.com/gijzelaerr/s7commplus-rust): Rust client.
+- [s7commplus-java](https://github.com/gijzelaerr/s7commplus-java): Java client.
+
+**Applications, research and test material**
+
+- [ha-s7](https://github.com/gijzelaerr/ha-s7): Home Assistant integration built on python-snap7 and s7commplus-python.
+- [s7-ground-truth](https://github.com/gijzelaerr/s7-ground-truth): TIA Portal test project with expected values, for checking S7 client libraries against real PLCs.
+- [s7commplus-research](https://github.com/gijzelaerr/s7commplus-research): Research behind the V1 SessionKey implementation of s7commplus-python.
+
+## License
+
+MIT; see [LICENSE](LICENSE). The V1 SessionKey code derives from [HarpoS7](https://github.com/bonk-dev/HarpoS7) (MIT, see
+[LICENSE-HarpoS7](LICENSE-HarpoS7)).
+
+The zlib preset dictionaries that `GetComments()` and block interface descriptions need come from
+thomas-v2/S7CommPlusDriver under the LGPL-3.0, so they ship in the separate, optional package
+`S7CommPlus.ZlibDictionaries`; the `S7CommPlus` package is MIT only.

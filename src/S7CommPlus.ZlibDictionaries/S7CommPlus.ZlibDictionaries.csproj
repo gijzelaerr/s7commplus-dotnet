@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The zlib preset dictionaries S7-1200/1500 PLCs compress metadata with (comments, block
+    interfaces, IdentES). They come from thomas-v2/S7CommPlusDriver and are LGPL-3.0, so they ship
+    in this separate package; the S7CommPlus package itself is MIT. Referencing this package is
+    enough: S7CommPlus.Blobs loads the assembly by name when it is present.
+  -->
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <PackageId>S7CommPlus.ZlibDictionaries</PackageId>
+    <Description>The LGPL-3.0 zlib preset dictionaries that S7CommPlus needs to decompress block comments, interfaces and IdentES documents.</Description>
+    <PackageLicenseExpression>LGPL-3.0-only</PackageLicenseExpression>
+    <PackageTags>siemens;s7;s7-1200;s7-1500;s7commplus;plc</PackageTags>
+    <IncludeBuildOutput>true</IncludeBuildOutput>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="zlib_dicts\*.xml" LogicalName="zlib_dicts/%(Filename)%(Extension)" />
+    <None Include="zlib_dicts\NOTICE-S7CommPlusDriver" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>
