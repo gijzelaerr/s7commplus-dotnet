@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 (2026-12-21)
 
 First release: a .NET 8 and .NET 10 port of the s7commplus-python client.
 
