@@ -40,7 +40,7 @@ public sealed record BlockProperties(string Name, long? Number, long? Language, 
 
     /// <summary>The block type of each ClassId seen for a block object.</summary>
     internal static readonly Dictionary<long, string> BLOCK_TYPES = new() {
-        [Protocol.Ids.DB_CLASS_RID] = "DB", [2578L] = "FB", [2579L] = "FC",
+        [Protocol.Ids.DB_CLASS_RID] = "DB", [Protocol.Ids.TECHNOLOGY_OBJECT_CLASS_RID] = "DB", [2578L] = "FB", [2579L] = "FC",
         [2640L] = "OB", // a cyclic-interrupt OB, unverified
         [2647L] = "OB", // a program-cycle OB
     };
@@ -179,7 +179,7 @@ public sealed record BlockProperties(string Name, long? Number, long? Language, 
                 TypeInfoRid);
     }
 
-    private static string DatablockKind(Dictionary<string, string> datablock, long? TypeInfoRid, long? Number) {
+    internal static string DatablockKind(Dictionary<string, string> datablock, long? TypeInfoRid, long? Number) {
         string type = datablock.Get("type");
         if (type != null) {
             string oftype = datablock.Get("oftype");
@@ -192,6 +192,9 @@ public sealed record BlockProperties(string Name, long? Number, long? Language, 
             if (type.Equals("DBOfType") && "UDT".Equals(oftype)) {
                 return "udt";
             }
+            if (type.Equals("IDBofFBT") && "FBT".Equals(oftype)) {
+                return "technology_object";
+            }
             return "unknown";
         }
         if (TypeInfoRid == null) {
@@ -201,11 +204,14 @@ public sealed record BlockProperties(string Name, long? Number, long? Language, 
         if (area == 0x9200 && Number != null && (TypeInfoRid.Value & 0xffff) == Number) {
             return "global";
         }
-        if (area == 0x9300) {
+        if (area == 0x9300 || area == 0x0205) { // 0x0205: instance DBs of system FBs, such as the F-runtime's
             return "instance";
         }
         if (area == 0x91fd || area == 0x91ff) {
             return "udt";
+        }
+        if (area == 0x0204) { // a SpeedAxis, the only technology object seen
+            return "technology_object";
         }
         return "unknown";
     }

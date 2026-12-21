@@ -550,9 +550,13 @@ public class Client : IDisposable {
             return LanguageCode == null ? null : S7CommPlus.BlockProperties.LanguageName(LanguageCode.Value);
         } }
 
-        /// <summary>A DataBlock: class <c>Protocol.Ids.DB_CLASS_RID</c> and a RelationId in the DB area.</summary>
+        /// <summary>
+        /// A data block: class <c>Protocol.Ids.DB_CLASS_RID</c>, or <c>Protocol.Ids.TECHNOLOGY_OBJECT_CLASS_RID</c> for a
+        /// technology object's DB, and a RelationId in the DB area.
+        /// </summary>
         public bool IsDatablock() {
-            return ClassId == Protocol.Ids.DB_CLASS_RID && (Rid >>> 16) == 0x8a0e;
+            return (ClassId == Protocol.Ids.DB_CLASS_RID || ClassId == Protocol.Ids.TECHNOLOGY_OBJECT_CLASS_RID)
+                && (Rid >>> 16) == 0x8a0e;
         }
 
         /// <summary>The block number, or for a data block without one the low 16 bits of its RelationId.</summary>
