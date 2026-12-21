@@ -69,6 +69,23 @@ public class BlockPropertiesTest {
     }
 
     [Fact]
+    public void TechnologyObject() {
+        // The SpeedAxis of a CPU 1512SP F-1 PN FW V4.1.6: DB 333, ClassId 4600, type info 0x02040035 (lab, 2026-12-17)
+        BlockProperties props = BlockProperties.Parse(ByteWriter.Unhex(
+                "000000000305a18a0e014da3782800a38169001505417869735fa2"), 0x8a0e014dL);
+        Assert.Equal("DB", props.BlockType);
+        Assert.Equal("technology_object", BlockProperties.DatablockKind(new Dictionary<string, string>(), 0x02040035L, 333L));
+        Assert.Equal("technology_object", BlockProperties.DatablockKind(
+                new Dictionary<string, string> { ["type"] = "IDBofFBT", ["oftype"] = "FBT" }, 0x02040035L, 333L));
+        // an F-runtime instance DB
+        Assert.Equal("instance", BlockProperties.DatablockKind(new Dictionary<string, string>(), 0x02050087L, 30000L));
+        Client.ProgramObject axis = new(0x8a0e014dL, Protocol.Ids.TECHNOLOGY_OBJECT_CLASS_RID, "SpeedAxis_1", null);
+        Assert.True(axis.IsDatablock());
+        Assert.Equal(333L, axis.Number);
+        Assert.False(new Client.ProgramObject(0x02040035L, Protocol.Ids.TECHNOLOGY_OBJECT_CLASS_RID, "", null).IsDatablock());
+    }
+
+    [Fact]
     public void Accessors() {
         BlockProperties props = BlockProperties.Parse(ByteWriter.Unhex(
                 "000000000305a18a0e000a940e2800a3816900151147545f456c656d656e746172795f4f7074a2"), 0x8a0e000aL);
