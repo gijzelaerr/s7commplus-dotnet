@@ -107,8 +107,15 @@ public sealed class IsoTcpTransport : IDisposable {
 
     /// <summary>Sets the read timeout of one frame.</summary>
     public void SetTimeout(int millis) {
-        if (socket != null) {
+        if (socket == null) {
+            return;
+        }
+        try {
             socket.ReceiveTimeout = millis;
+        } catch (Exception e) when (e is SocketException || e is ObjectDisposedException) {
+            // macOS refuses socket options (EINVAL) once the peer has reset the connection.
+            Dispose();
+            throw new S7CommPlusException.ConnectionLostException("Connection lost: " + e.Message, e);
         }
     }
 
