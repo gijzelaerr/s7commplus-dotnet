@@ -763,6 +763,16 @@ public class EmulatorTest {
         ReadAndWrite(client);
     }
 
+    /// <summary>A CPU 1215C on FW V4.0 advertises no key and verifies frames with the key inside the blob.</summary>
+    [SkippableFact]
+    public void UnadvertisedS71200KeyIsProbedAndTheBlobKeySigns() {
+        using Emulator emulator = new Emulator("--sessionkey", "01:BD426B091F08731A", "--advertise", "none", "--blob-key-signs",
+            "--device", "1;6ES7 215-1HG40-0XB0 ;V4.0");
+        using Client client = emulator.Connect();
+        Assert.Equal("01:BD426B091F08731A", client.Connection().SessionKeyFingerprint());
+        ReadAndWrite(client);
+    }
+
     /// <summary>A CPU 1512SP F-1 PN FW V1.8.4 closes the connection on the first family-00 key and accepts the second.</summary>
     [SkippableFact]
     public void ProbeReconnectsAfterAResetAndTriesTheNextKey() {
