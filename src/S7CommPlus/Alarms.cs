@@ -35,7 +35,7 @@ public static class Alarms {
     internal const long SUBSCRIPTION_REFERENCE_TRIGGER_MODE = 1005;
     internal const long SUBSCRIPTION_DELAY_TIME = 1050;
 
-    private static readonly System.Text.RegularExpressions.Regex S7_1200_ORDER_NUMBER = new("(?:^|;)\\s*(?:6ES7|6AG1) 21\\d-");
+    internal static readonly System.Text.RegularExpressions.Regex S7_1200_ORDER_NUMBER = new("(?:^|;)\\s*(?:6ES7|6AG1) 21\\d-");
     private static readonly System.Text.RegularExpressions.Regex ASSOCIATED_VALUE_TOKEN = new("@(\\d+)(%[^@]+)@");
 
     /// <summary>The texts of one alarm in one language (a Windows LCID, such as 1033 for US English).</summary>

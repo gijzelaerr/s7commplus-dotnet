@@ -30,6 +30,16 @@ public static class SessionKey {
         return Authenticate(challenge, fingerprint, key2, Bytes.SECURE);
     }
 
+    /// <summary>
+    /// As <c>Authenticate(challenge, fingerprint, key2)</c>, for a PLC that verifies frames with the key
+    /// inside the blob: the session key is key2 itself. A CPU 1215C on FW V4.0 does.
+    /// </summary>
+    public static Handshake AuthenticateBlobKey(byte[] challenge, string fingerprint, byte[] key2) {
+        byte[] key = key2 != null ? key2[..24] : Bytes.SECURE.Next(24);
+        Handshake derived = Authenticate(challenge, fingerprint, key);
+        return derived with {SessionKey = key};
+    }
+
     internal static Handshake Authenticate(byte[] challenge, string fingerprint, byte[] key2, Bytes.RandomSource random) {
         if (challenge.Length < 18) {
             throw new ArgumentException("challenge must be at least 18 bytes");

@@ -372,7 +372,7 @@ public sealed class Connection : IDisposable {
     /// <summary>
     /// The family to probe when the PLC sends a challenge but no key id: an S7-1500 (a CPU 1512SP
     /// F-1 PN on FW V1.8.4 does, and accepts the S7-1500 key TIA Portal sends; s7commplus
-    /// <c>_unadvertised_key_family</c>).
+    /// <c>_unadvertised_key_family</c>) or an S7-1200 (a CPU 1215C on FW V4.0; see <see cref="BlobKeySigns"/>).
     /// </summary>
     private KeyFamily UnadvertisedKeyFamily() {
         if (tlsActive || createObjectReply.PublicKeyFingerprint != null || createObjectReply.SessionChallenge == null
@@ -380,7 +380,27 @@ public sealed class Connection : IDisposable {
             return null;
         }
         string device = Legitimation.SessionVersionString(serverSessionVersion);
-        return device != null && S7_1500_ORDER_NUMBER.IsMatch(device) ? KeyFamily.S7_1500 : null;
+        if (device == null) {
+            return null;
+        }
+        if (S7_1500_ORDER_NUMBER.IsMatch(device)) {
+            return KeyFamily.S7_1500;
+        }
+        return Alarms.S7_1200_ORDER_NUMBER.IsMatch(device) ? KeyFamily.S7_1200 : null;
+    }
+
+    /// <summary>
+    /// Whether the key inside the SecurityKey blob signs the V3 frames, not the one derived from it: on
+    /// an S7-1200 that advertises no key. A CPU 1215C (6ES7 215-1HG40-0XB0) on FW V4.0 resets the
+    /// connection on the derived key (gijzelaerr/s7commplus-python#335); the only CPU seen to do so.
+    /// </summary>
+    private bool BlobKeySigns() {
+        return UnadvertisedKeyFamily() == KeyFamily.S7_1200;
+    }
+
+    private SessionKey.Handshake Authenticate(byte[] challenge, string fingerprint, byte[] key2) {
+        return BlobKeySigns() ? SessionKey.AuthenticateBlobKey(challenge, fingerprint, key2)
+                : SessionKey.Authenticate(challenge, fingerprint, key2);
     }
 
     private int NextSequence() {
@@ -460,7 +480,7 @@ public sealed class Connection : IDisposable {
             LOG.Info("SessionKey auth: no bundled public key for " + fingerprint);
             return null;
         }
-        SessionKey.Handshake handshake = SessionKey.Authenticate(challenge, fingerprint, key2);
+        SessionKey.Handshake handshake = Authenticate(challenge, fingerprint, key2);
         sessionKeyFingerprint = fingerprint;
         keyPublicKey = handshake.PublicKey;
         keyFamily = handshake.Family;
@@ -484,9 +504,11 @@ public sealed class Connection : IDisposable {
         if (handshake != null && handshake.Family == KeyFamily.PLCSIM) {
             version = Requests.PatchPlcsimSessionVersion(version);
         }
+        // TIA Portal sends the V2 qualifier when the blob's key signs; that CPU is only tested with it.
+        int qualifierVersion = handshake != null && BlobKeySigns() ? Protocol.V2 : protocolVersion;
         int seq = NextSequence();
         byte[] request = ByteWriter.Concat(RequestHeader(Protocol.Function.SET_MULTI_VARIABLES, seq, sessionId, 0x34),
-                Requests.SessionSetupPayload(sessionId, version, protocolVersion, handshake == null ? null : SecurityKey(handshake)));
+                Requests.SessionSetupPayload(sessionId, version, qualifierVersion, handshake == null ? null : SecurityKey(handshake)));
         link.Send(Frame(Protocol.V2, request));
         byte[] payload = ReceiveReply(Protocol.Function.SET_MULTI_VARIABLES, seq);
         if (payload.Length == 0) {
@@ -647,7 +669,7 @@ public sealed class Connection : IDisposable {
         if (challenge.Length != 20) {
             throw new S7CommPlusException("SessionKey renewal returned an unexpected " + challenge.Length + "-byte challenge");
         }
-        SessionKey.Handshake handshake = SessionKey.Authenticate(challenge, sessionKeyFingerprint, testKey2);
+        SessionKey.Handshake handshake = Authenticate(challenge, sessionKeyFingerprint, testKey2);
         byte[] answer = SendRequest(Protocol.Function.SET_VARIABLE,
                 Requests.SetVariablePayload(sessionId, Protocol.Ids.SESSION_SETUP_LEGITIMATION, SecurityKey(handshake)), 4);
         CheckSetVariableReply(answer, false);

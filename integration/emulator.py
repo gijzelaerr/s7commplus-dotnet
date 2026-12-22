@@ -55,6 +55,14 @@ class SessionKeyServer(S7CommPlusServer):
     # CPU 1512SP F-1 PN FW V1.8.4 does with the first family-00 key it is offered.
     reset_wrong_key = False
     _reset_pending = False
+    # Accept only a session setup that ends with the V2 ObjectQualifier: with --blob-key-signs,
+    # the only one a CPU 1215C on FW V4.0 is tested with.
+    v2_setup_qualifier = False
+
+    def _is_valid_session_key_setup(self, request_data: bytes) -> bool:
+        if self.v2_setup_qualifier and not request_data.endswith(bytes.fromhex("896b0004") + bytes(6)):
+            return False
+        return super()._is_valid_session_key_setup(request_data)
 
     def _handle_set_multi_variables(self, seq_num: int, session_id: int, request_data: bytes) -> bytes:
         if (
@@ -176,6 +184,8 @@ def main() -> None:
     parser.add_argument("--rst-after-read", action="store_true")
     parser.add_argument("--advertise", help="the fingerprint text CreateObject advertises, e.g. a bare family")
     parser.add_argument("--reset-wrong-key", action="store_true", help="close the connection on a wrong SessionKey")
+    parser.add_argument("--blob-key-signs", action="store_true",
+                        help="verify frames with KEY2 itself, as a CPU 1215C on FW V4.0 does (s7commplus-python#335)")
     args = parser.parse_args()
 
     options: dict[str, object] = {"protocol_version": ProtocolVersion(args.version), "max_response_pdu": args.max_pdu}
@@ -193,11 +203,13 @@ def main() -> None:
     if args.sessionkey is not None:
         options["public_key_fingerprint"] = args.sessionkey
         options["session_challenge"] = CHALLENGE
-        options["session_key"] = derive_session_key(KEY2, CHALLENGE)
-        options["renewal_session_keys"] = [derive_session_key(KEY2, CHALLENGE)] * 8
+        session_key = KEY2 if args.blob_key_signs else derive_session_key(KEY2, CHALLENGE)
+        options["session_key"] = session_key
+        options["renewal_session_keys"] = [session_key] * 8
         keyed = SessionKeyServer(**options)  # type: ignore[arg-type]
         keyed.advertise = args.advertise
         keyed.reset_wrong_key = args.reset_wrong_key
+        keyed.v2_setup_qualifier = args.blob_key_signs
         if args.device is not None:
             keyed.paom = args.device.encode()
         server: S7CommPlusServer = keyed
