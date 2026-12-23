@@ -356,7 +356,7 @@ public class Client : IDisposable {
                 continue;
             }
             spec.Callbacks.ForEach(callback => subscriptions.AddCallback(id, callback));
-            subscriptions.MarkRestored(spec.SubscriptionId);
+            subscriptions.MarkRestored(spec);
             restored.Put(spec.SubscriptionId, id);
         }
         return new Subscriptions.RestoreResult(restored, failed);

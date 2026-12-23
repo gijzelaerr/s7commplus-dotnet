@@ -78,11 +78,43 @@ public class SubscriptionTest {
         Assert.Equal((5L, 250L, 20, 7, 3), (spec.SubscriptionId, spec.CycleMs, spec.CreditLimit, spec.CreditStep, spec.QueueSize));
         Assert.Equal(new[] {a}, spec.Items);
         Assert.Equal(new[] {callback}, spec.Callbacks);
-        registry.MarkRestored(5);
+        registry.MarkRestored(spec);
         Assert.Empty(registry.PendingRestore());
         registry.Register(7, J.ListOf(a), 100, 3, 10, 5, 10);
         registry.Clear();
         registry.ForgetPendingRestore();
         Assert.Empty(registry.PendingRestore());
+    }
+
+    private static int[] PendingQueueSizes(Subscriptions.Registry registry) {
+        return registry.PendingRestore().Select(spec => spec.QueueSize).ToArray();
+    }
+
+    [Fact]
+    public void WaitingSubscriptionsSurviveAnotherLostSession() {
+        // s7commplus-python #317: one that could not be restored yet, then others live when the next session ends.
+        Subscriptions.Registry registry = new Subscriptions.Registry();
+        registry.Register(5, 1, 10, 5, 1);
+        registry.Clear();
+        registry.Register(6, 1, 10, 5, 2);
+        registry.Clear();
+        Assert.Equal(new[] {1, 2}, PendingQueueSizes(registry));
+    }
+
+    [Fact]
+    public void WaitingSubscriptionsWithTheSameOldIdStayApart() {
+        // s7commplus-python #318: ids are per session, so the PLC gives the same id again.
+        Subscriptions.Registry registry = new Subscriptions.Registry();
+        registry.Register(5, 1, 10, 5, 1);
+        registry.Clear();
+        registry.Register(5, 1, 10, 5, 2);
+        registry.Unregister(5); // deletes the live one only
+        Assert.Equal(new[] {1}, PendingQueueSizes(registry));
+        registry.Register(5, 1, 10, 5, 3);
+        registry.Register(6, 1, 10, 5, 4);
+        registry.Clear();
+        Assert.Equal(new[] {1, 3, 4}, PendingQueueSizes(registry));
+        registry.MarkRestored(registry.PendingRestore()[1]);
+        Assert.Equal(new[] {1, 4}, PendingQueueSizes(registry));
     }
 }

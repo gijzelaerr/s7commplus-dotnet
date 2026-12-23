@@ -328,7 +328,9 @@ public static class Subscriptions {
         private readonly HashSet<long> retired = new();
         internal long unmatched;
 
-        private readonly Dictionary<long, Spec> restorable = new();
+        // In the order they were lost. Ids are per session: one waiting from an earlier session can
+        // equal the id of a live one, so this is not keyed by id.
+        private readonly List<Spec> restorable = new();
 
         internal void Register(long id, int changeCounter, int creditLimit, int creditStep, int queueSize) {
             Register(id, [], 100, changeCounter, creditLimit, creditStep, queueSize);
@@ -363,15 +365,12 @@ public static class Subscriptions {
         }
 
         /// <summary>
-        /// Drops every subscription, remembering the live ones so they can be recreated. A second
-        /// clear with nothing live keeps what the first remembered.
+        /// Drops every subscription, remembering the live ones so they can be recreated. What an
+        /// earlier clear remembered and is not recreated yet stays remembered.
         /// </summary>
         internal void Clear() {
-            if (states.Count != 0) {
-                restorable.Clear();
-                states.ForEach((id, state) => restorable.Put(id, new Spec(id, state.items, state.cycleMs, state.creditLimit,
-                        state.creditStep, state.queueSize, state.callbacks)));
-            }
+            states.ForEach((id, state) => restorable.Add(new Spec(id, state.items, state.cycleMs, state.creditLimit,
+                    state.creditStep, state.queueSize, state.callbacks)));
             states.Clear();
             orphans.Clear();
             retired.Clear();
@@ -387,11 +386,12 @@ public static class Subscriptions {
 
         /// <summary>Subscriptions lost with the last session and not recreated yet.</summary>
         internal List<Spec> PendingRestore() {
-            return J.ListCopyOf(restorable.Values);
+            return J.ListCopyOf(restorable);
         }
 
-        internal void MarkRestored(long oldId) {
-            restorable.Remove(oldId);
+        /// <summary>Stops remembering <paramref name="restored"/>, one of <c>PendingRestore</c>: by identity, as two can be equal.</summary>
+        internal void MarkRestored(Spec restored) {
+            restorable.RemoveAll(spec => ReferenceEquals(spec, restored));
         }
 
         internal void ForgetPendingRestore() {
