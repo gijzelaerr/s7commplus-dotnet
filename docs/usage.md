@@ -5,8 +5,8 @@ All operations live on `S7CommPlus.Client`. A client holds one session; dispose 
 its nested subclasses, when the connection or the PLC fails, and `ArgumentException` for a value
 the PLC type cannot hold.
 
-> Test only against an isolated, non-safety-critical controller. This library has not been run
-> against a real PLC yet.
+> Test only against an isolated, non-safety-critical controller. On real PLCs it
+> has been tested with reads only.
 
 ## Connecting
 
