@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+- **Security:** with `TlsOptions.CaCertificates` the PLC's certificate must also name the host or IP
+  address given to `Connect` (as a subject alternative name), as in the Python client. Before, any
+  certificate of that CA was accepted for any PLC. *Upgrade note:* a PLC whose certificate names
+  another address no longer connects this way; pin its certificate with `PinnedFingerprint` instead.
+- A wait for a subscription or alarm notification that times out no longer ends the session, and other
+  threads can read, write, and close the client while one waits.
+- `ReceiveSubscriptionNotification(null, ...)` returns a notification that was already queued.
+- A data block number outside 1 to 65535 raises `ArgumentException`. It wrapped around before:
+  a write to DB 65543 wrote to DB 7.
+- `Reconnect` and auto-reconnect legitimate again with the password given as `Options.Password`, or to
+  `Client.Authenticate` once the PLC accepted it; the new session had no password before.
+- A connect or reconnect whose password the PLC refuses closes the session; it stayed open
+  without the access that was asked for.
+- `Connect` by host name tries every address of the name; on .NET 8 on Linux it failed with a
+  `PlatformNotSupportedException` when the first one did not answer.
+- A TLS session that the PLC ends raises `ConnectionLostException`, so auto-reconnect works there.
+- A reply that cannot be read or does not belong to the request closes the session, so the next call
+  reconnects or says so; before, every later request on it could fail.
+- Structs nested deeper than 64 levels raise `DecodeException` instead of ending the process with a
+  stack overflow.
+
 ## 0.2.0 (2026-12-23)
 
 - An S7-1200 that names no public key, as a CPU 1215C on FW V4.0 (6ES7 215-1HG40-0XB0) does, now

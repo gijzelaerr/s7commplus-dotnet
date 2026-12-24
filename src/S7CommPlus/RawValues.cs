@@ -40,7 +40,17 @@ public static class RawValues {
         return new Decoded(bytes, input.Offset - offset);
     }
 
+    /// <summary>Deepest struct nesting decoded; a PLC cannot make the client run out of stack.</summary>
+    private const int MAX_DEPTH = 64;
+
     internal static byte[] Decode(ByteReader input) {
+        return Decode(input, 0);
+    }
+
+    private static byte[] Decode(ByteReader input, int depth) {
+        if (depth > MAX_DEPTH) {
+            throw DecodeException.Invalid("Structs nested deeper than " + MAX_DEPTH);
+        }
         int flags = input.U8();
         int datatype = input.U8();
         int kind = flags & 0x70;
@@ -110,7 +120,7 @@ public static class RawValues {
                 }
                 long key = input.VlqU32();
                 while (key > 0) {
-                    output.Bytes(Decode(input));
+                    output.Bytes(Decode(input, depth + 1));
                     key = input.VlqU32();
                 }
                 return output.ToByteArray();

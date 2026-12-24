@@ -86,13 +86,17 @@ public class EmulatorTest {
             Skip.If(true, reason);
         }
 
-        internal Client Connect(string? password = null, string username = "") {
+        internal Connection.Options Options() {
             Connection.Options options = new Connection.Options().Timeout(5000).SessionKeyKey2ForTesting(KEY2);
             if (certificate != null) {
                 options.Tls(new TlsOptions().CaCertificates(certificate));
             }
+            return options;
+        }
+
+        internal Client Connect(string? password = null, string username = "") {
             Client client = new Client();
-            client.Connect("127.0.0.1", port, options, password, username);
+            client.Connect("127.0.0.1", port, Options(), password, username);
             return client;
         }
 
@@ -782,5 +786,158 @@ public class EmulatorTest {
         Assert.Equal("00:181B7B0847D11694", client.Connection().SessionKeyFingerprint());
         Assert.Equal(Protocol.V2, client.Connection().QualifierVersion());
         ReadAndWrite(client);
+    }
+
+    /// <summary>The emulator arguments of a plain, a SessionKey and a TLS session.</summary>
+    public static readonly TheoryData<string> SessionKinds = new() {
+        "", "--sessionkey 00:0448ACCBD5A0BFD2", "--version 2 --tls",
+    };
+
+    private static Emulator Browsing(string kind) =>
+        new((kind + " --browse").Split(' ', StringSplitOptions.RemoveEmptyEntries));
+
+    [SkippableTheory]
+    [MemberData(nameof(SessionKinds))]
+    public void AnIdleNotificationWaitKeepsTheSession(string kind) {
+        using Emulator emulator = Browsing(kind);
+        using Client client = emulator.Connect();
+        long id = client.CreateSubscription(new() {Subscriptions.Item.Of(client.ResolveTag("DB6.count"))}, 50, 3, 2, 20);
+        client.ReceiveSubscriptionNotification(id, 5000);
+        for (byte i = 1; i <= 2; i++) {
+            Assert.Throws<S7CommPlusException.TimeoutException>(() => client.ReceiveSubscriptionNotification(id, 200));
+            Assert.True(client.Connected());
+            client.WriteTag("DB6.count", new byte[] {0, i});
+            Assert.Equal(new byte[] {0, i}, client.ReceiveSubscriptionNotification(id, 5000).Values[1L]);
+        }
+    }
+
+    [SkippableTheory]
+    [MemberData(nameof(SessionKinds))]
+    public void RequestsRunDuringANotificationWait(string kind) {
+        using Emulator emulator = Browsing(kind);
+        using Client client = emulator.Connect();
+        Connection connection = client.Connection();
+        long id = client.CreateSubscription(new() {Subscriptions.Item.Of(client.ResolveTag("DB6.count"))}, 50, 3, 2, 20);
+        client.ReceiveSubscriptionNotification(id, 5000);
+        Task<byte[]> waiting = Task.Run(() => connection.ReceiveNotification(20_000));
+        Stopwatch clock = Stopwatch.StartNew();
+        for (int i = 0; i < 20; i++) {
+            Assert.Equal(Range(2, 6), client.DbRead(1, 2, 4));
+        }
+        Assert.False(waiting.IsCompleted);
+        client.WriteTag("DB6.count", new byte[] {0, 9});
+        Assert.True(waiting.Wait(10_000));
+        Assert.Equal(id, Subscriptions.SubscriptionId(waiting.Result));
+        Assert.True(clock.ElapsedMilliseconds < 15_000);
+
+        waiting = Task.Run(() => connection.ReceiveNotification(Timeout.Infinite));
+        Thread.Sleep(100);
+        client.Close();
+        AggregateException e = Assert.Throws<AggregateException>(() => waiting.Wait(10_000));
+        Assert.IsType<S7CommPlusException.ConnectionLostException>(e.InnerException);
+    }
+
+    [SkippableFact]
+    public void AnyQueuedNotificationIsReturnedWithoutAnId() {
+        using Emulator emulator = Browsing("");
+        using Client client = emulator.Connect();
+        long first = client.SubscribeTags(new() {"DB6.count"});
+        long second = client.SubscribeTags(new() {"DB6.total"});
+        // waiting for the second queues what comes for the first
+        client.ReceiveSubscriptionNotification(second, 5000);
+        Assert.Equal(first, client.ReceiveSubscriptionNotification(null, 5000).SubscriptionId);
+    }
+
+    [SkippableFact]
+    public void ASystemEventDuringANotificationWaitIsSkipped() {
+        using Emulator emulator = Browsing("");
+        using Relay relay = new Relay(emulator.port);
+        using Client client = new Client();
+        client.Connect("127.0.0.1", relay.Port, emulator.Options());
+        relay.Inject(ByteWriter.Concat(new byte[] {0x72, 0xfe, 0, 16}, new byte[16]));
+        Assert.Throws<S7CommPlusException.TimeoutException>(() => client.Connection().ReceiveNotification(300));
+        Assert.Equal(Range(2, 6), client.DbRead(1, 2, 4));
+    }
+
+    [SkippableTheory]
+    [InlineData("")]
+    [InlineData("--version 2 --tls")]
+    public void AStreamOutOfStepClosesTheSession(string kind) {
+        using Emulator emulator = Browsing(kind);
+        using Relay relay = new Relay(emulator.port);
+        using Client client = new Client();
+        client.Connect("127.0.0.1", relay.Port, emulator.Options());
+        // no S7CommPlus frame header; no TLS record either
+        relay.InjectBeforeReply(new byte[] {0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55});
+        S7CommPlusException e = Assert.ThrowsAny<S7CommPlusException>(() => client.DbRead(1, 2, 4));
+        Assert.Equal(kind != "", e is S7CommPlusException.ConnectionLostException);
+        Assert.False(client.Connected());
+        client.AutoReconnect(true).AutoReconnectMinInterval(TimeSpan.Zero);
+        Assert.Equal(Range(2, 6), client.DbRead(1, 2, 4));
+    }
+
+    [SkippableFact]
+    public void DatablockNumbersOutOfRangeAreRefused() {
+        using Emulator emulator = new Emulator();
+        using Client client = emulator.Connect();
+        foreach (int db in new[] {-1, 0, 65536, 65536 + 7}) {
+            Assert.Throws<ArgumentException>(() => client.DbWrite(db, 0, new byte[] {1}));
+            Assert.Throws<ArgumentException>(() => client.DbRead(db, 0, 1));
+        }
+        Assert.Equal(new byte[4], client.DbRead(7, 0, 4));
+    }
+
+    [SkippableFact]
+    public void ReconnectSendsThePasswordOfTheOptions() {
+        using Emulator emulator = new Emulator("--sessionkey", "01:BD426B091F08731A");
+        using Relay relay = new Relay(emulator.port);
+        using Client client = new Client();
+        Connection.Options options = emulator.Options().Password("secret");
+        client.Connect("127.0.0.1", relay.Port, options);
+        client.Reconnect();
+        List<long> sent = relay.Sent();
+        client.Connect("127.0.0.1", relay.Port, options.Password(""));
+        long without = relay.Sent()[2];
+        // the first connection also carried the DeleteObject that ended it
+        Assert.True(sent[1] > without + 100, "reconnect sent " + sent[1] + " bytes, a connect without password " + without);
+    }
+
+    [SkippableFact]
+    public void ReconnectUsesTheCredentialsThePlcAccepted() {
+        using Emulator emulator = new Emulator("--version", "2", "--tls", "--device", NEW_DEVICE, "--protection-level", "4",
+            "--password", "secret");
+        using Client client = emulator.Connect();
+        Assert.Throws<S7CommPlusException.AuthenticationException>(() => client.Authenticate("wrong", ""));
+        client.Reconnect();
+        Assert.Equal(4L, client.ProtectionLevel());
+        client.Authenticate("secret", "");
+        client.Reconnect();
+        Assert.Equal(0L, client.ProtectionLevel());
+    }
+
+    [SkippableFact]
+    public void ARefusedPasswordLeavesNoSessionOpen() {
+        using Emulator emulator = new Emulator("--version", "2", "--tls", "--device", NEW_DEVICE, "--protection-level", "4",
+            "--password", "secret");
+        using Client client = new Client();
+        Assert.Throws<S7CommPlusException.AuthenticationException>(
+            () => client.Connect("127.0.0.1", emulator.port, emulator.Options(), "wrong", ""));
+        Assert.False(client.Connected());
+        Assert.Throws<S7CommPlusException.AuthenticationException>(client.Reconnect);
+        Assert.False(client.Connected());
+    }
+
+    [SkippableFact]
+    public void TlsWithACaChecksTheHostName() {
+        using Emulator emulator = new Emulator("--version", "2", "--tls");
+        using Client client = new Client();
+        // the emulator's certificate names 127.0.0.1 only
+        S7CommPlusException e = Assert.ThrowsAny<S7CommPlusException>(
+            () => client.Connect("localhost", emulator.port, emulator.Options()));
+        Assert.Contains("not for localhost", e.Message);
+        client.Connect("127.0.0.1", emulator.port, emulator.Options());
+        string pin = Convert.ToHexString(client.PeerCertificateFingerprint());
+        client.Connect("localhost", emulator.port, new Connection.Options().Tls(new TlsOptions().PinnedFingerprint(pin)));
+        Assert.True(client.Connected());
     }
 }

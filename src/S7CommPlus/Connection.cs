@@ -22,6 +22,8 @@ public sealed class Connection : IDisposable {
     private static readonly Logger LOG = Logger.GetLogger(typeof(Connection));
     internal const int MAX_STALE_RESPONSES = 16;
     internal const int MAX_QUEUED_NOTIFICATIONS = 1024;
+    /// <summary>How long one wait for a notification lasts before the queue, which a request fills too, is checked again.</summary>
+    private const int NOTIFICATION_POLL_MILLIS = 50;
 
     private readonly string host;
     private readonly int port;
@@ -261,7 +263,7 @@ public sealed class Connection : IDisposable {
             reader = new FrameReader(link);
             if (options.tls != null) {
                 InitSsl();
-                SecureLink tls = TlsLink.Start(transport, options.tls);
+                SecureLink tls = TlsLink.Start(transport, host, options.tls);
                 link = tls;
                 reader = new FrameReader(link);
                 tlsActive = true;
@@ -841,18 +843,21 @@ public sealed class Connection : IDisposable {
                 body = ByteWriter.Concat(id, payload);
             }
         }
-        link.Send(RequestFrame(ByteWriter.Concat(header, body)));
-        if (reads == true) {
-            integrityIdRead = (integrityIdRead + 1) & 0xffffffffL;
-        } else if (reads == false) {
-            integrityIdWrite = (integrityIdWrite + 1) & 0xffffffffL;
-        }
-        int timeout = function == Protocol.Function.EXPLORE ? exploreTimeout : requestTimeout;
-        link.SetTimeout(timeout);
         try {
-            return ReceiveReply(function, seq);
-        } finally {
+            link.Send(RequestFrame(ByteWriter.Concat(header, body)));
+            if (reads == true) {
+                integrityIdRead = (integrityIdRead + 1) & 0xffffffffL;
+            } else if (reads == false) {
+                integrityIdWrite = (integrityIdWrite + 1) & 0xffffffffL;
+            }
+            link.SetTimeout(function == Protocol.Function.EXPLORE ? exploreTimeout : requestTimeout);
+            byte[] reply = ReceiveReply(function, seq);
             link.SetTimeout(requestTimeout);
+            return reply;
+        } catch (Exception) {
+            // Where the next reply starts in the stream, or whether one still comes, is unknown.
+            CloseLink();
+            throw;
         }
     }
 
@@ -930,12 +935,17 @@ public sealed class Connection : IDisposable {
     /// can no longer be trusted.
     /// </summary>
     private byte[] ReadMessage() {
+        return ReadMessage(reader.Read)!;
+    }
+
+    private byte[]? ReadMessage(Func<FrameReader.FragmentCheck?, FrameReader.Message?> read) {
         if (sessionKey == null) {
-            return ApplicationData(reader.Read(null));
+            FrameReader.Message? message = read(null);
+            return message == null ? null : ApplicationData(message);
         }
         FragmentHmac verifier = new FragmentHmac(sessionKey);
         try {
-            return reader.Read((version, fragment) => {
+            return read((version, fragment) => {
                 if (version != Protocol.V3) {
                     throw new S7CommPlusException.IntegrityException(
                             "Authenticated response used unauthenticated frame version V" + version + "; reconnect");
@@ -945,7 +955,7 @@ public sealed class Connection : IDisposable {
                 } catch (FragmentHmac.IntegrityFailure e) {
                     throw new S7CommPlusException.IntegrityException("S7CommPlus response integrity check failed: " + e.Message);
                 }
-            }).Data;
+            })?.Data;
         } catch (S7CommPlusException.IntegrityException) {
             CloseLink();
             throw;
@@ -1005,25 +1015,67 @@ public sealed class Connection : IDisposable {
         return data;
     }
 
-    /// <summary>The next notification: a queued one, else the next frame within <c>timeoutMillis</c>.</summary>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
+    /// <summary>
+    /// The next notification: a queued one, else the next that arrives within <c>timeoutMillis</c>
+    /// (0: only one that has arrived; <c>Timeout.Infinite</c>: no limit). A
+    /// <see cref="S7CommPlusException.TimeoutException"/> leaves the session open. Other threads can send
+    /// requests, and close the connection, during the wait.
+    /// </summary>
     public byte[] ReceiveNotification(int timeoutMillis) {
-        if (link == null) {
-            throw new S7CommPlusException("Not connected");
+        if (timeoutMillis < Timeout.Infinite) {
+            throw new ArgumentException("the timeout must be 0 or more, or Timeout.Infinite");
         }
+        long deadline = J.NanoTime() + timeoutMillis * 1_000_000L;
         while (true) {
-            byte[] data = notifications.PollFirst();
-            if (data == null) {
-                link.SetTimeout(timeoutMillis);
-                try {
-                    data = ReadMessage();
-                } finally {
-                    if (link != null) {
-                        link.SetTimeout(requestTimeout);
+            Link current;
+            lock (this) {
+                byte[]? data = NextArrived();
+                if (data != null) {
+                    return data;
+                }
+                current = link;
+            }
+            int slice = NOTIFICATION_POLL_MILLIS;
+            if (timeoutMillis != Timeout.Infinite) {
+                long remaining = (deadline - J.NanoTime()) / 1_000_000L;
+                if (remaining <= 0) {
+                    throw new S7CommPlusException.TimeoutException("No notification within " + timeoutMillis + " ms");
+                }
+                slice = (int) Math.Min(slice, remaining);
+            }
+            // Outside the lock; a request may read the bytes, or queue a notification, meanwhile.
+            current.WaitReadable(slice);
+        }
+    }
+
+    /// <summary>A notification that is queued or has started to arrive, or null; the caller holds the lock.</summary>
+    private byte[]? NextArrived() {
+        while (true) {
+            byte[]? data = notifications.PollFirst();
+            if (data != null) {
+                return data;
+            }
+            if (renewalFailure != null) {
+                throw renewalFailure;
+            }
+            if (!ready || link == null) {
+                throw new S7CommPlusException.ConnectionLostException("Not connected");
+            }
+            try {
+                if (reader.Drained()) {
+                    if (!link.WaitReadable(0)) {
+                        return null;
+                    }
+                    if (!link.Fill()) {
+                        continue;
                     }
                 }
+                data = ReadMessage(reader.ReadUnsolicited);
+            } catch (Exception) {
+                CloseLink();
+                throw;
             }
-            if (data.Length > 0 && (data[0] & 0xff) == Protocol.OPCODE_NOTIFICATION) {
+            if (data != null && data.Length > 0 && (data[0] & 0xff) == Protocol.OPCODE_NOTIFICATION) {
                 return data;
             }
             LOG.Fine("Ignoring a frame that is not a notification");

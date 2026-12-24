@@ -40,12 +40,14 @@ internal sealed class TlsLink : SecureLink {
     /// <summary>The TLS client: S7 versions, suites and groups; certificate check; exporter at completion.</summary>
     private sealed class Client : DefaultTlsClient {
         private readonly TlsOptions options;
+        internal readonly string host;
         internal byte[]? omsSecret;
         internal byte[]? peerFingerprint;
         internal bool complete;
         internal S7CommPlusException? certificateFailure;
 
-        internal Client(TlsOptions options) : base(new BcTlsCrypto(new SecureRandom())) {
+        internal Client(TlsOptions options, string host) : base(new BcTlsCrypto(new SecureRandom())) {
+            this.host = host;
             this.options = options;
         }
 
@@ -95,7 +97,7 @@ internal sealed class TlsLink : SecureLink {
                 throw new TlsFatalAlert(AlertDescription.bad_certificate);
             }
             try {
-                CheckTrusted(client.Options, list);
+                CheckTrusted(client.Options, client.host, list);
             } catch (Exception e) when (e is CryptographicException || e is S7CommPlusException || e is IOException) {
                 client.certificateFailure = new S7CommPlusException("PLC TLS certificate rejected: " + e.Message, e);
                 throw new TlsFatalAlert(AlertDescription.bad_certificate);
@@ -108,8 +110,11 @@ internal sealed class TlsLink : SecureLink {
         }
     }
 
-    /// <summary>Checks the PLC's chain against the CA file, when one is set (the pin is checked after the handshake).</summary>
-    private static void CheckTrusted(TlsOptions options, TlsCertificate[] list) {
+    /// <summary>
+    /// Checks the PLC's chain against the CA file and its name against the host connected to, when a CA
+    /// file is set (the pin is checked after the handshake).
+    /// </summary>
+    private static void CheckTrusted(TlsOptions options, string host, TlsCertificate[] list) {
         if (options.caCertificates == null) {
             return;
         }
@@ -126,6 +131,10 @@ internal sealed class TlsLink : SecureLink {
         if (!chain.Build(leaf)) {
             string status = string.Join(", ", chain.ChainStatus.Select(s => s.StatusInformation.Trim()));
             throw new S7CommPlusException("the certificate does not chain to the CA file (" + status + ")");
+        }
+        // Only the subject alternative names count, as in Python's ssl.
+        if (!leaf.MatchesHostname(host, allowWildcards: true, allowCommonName: false)) {
+            throw new S7CommPlusException("the certificate is not for " + host);
         }
     }
 
@@ -203,11 +212,11 @@ internal sealed class TlsLink : SecureLink {
         }
     }
 
-    internal static TlsLink Start(IsoTcpTransport transport, TlsOptions options) {
+    internal static TlsLink Start(IsoTcpTransport transport, string host, TlsOptions options) {
         if (options.caCertificates == null && options.pinnedFingerprint == null) {
             LOG.Warning("TLS without a CA or a pinned fingerprint: the PLC certificate is not verified");
         }
-        var link = new TlsLink(transport, new Client(options));
+        var link = new TlsLink(transport, new Client(options, host));
         try {
             link.protocol.Connect(link.client);
             link.Flush();
@@ -261,8 +270,42 @@ internal sealed class TlsLink : SecureLink {
     }
 
     public void Send(byte[] data) {
-        protocol.WriteApplicationData(data, 0, data.Length);
-        Flush();
+        if (protocol.IsClosed) {
+            throw new S7CommPlusException.ConnectionLostException("TLS session closed by peer");
+        }
+        try {
+            protocol.WriteApplicationData(data, 0, data.Length);
+            Flush();
+        } catch (IOException e) when (e is not S7CommPlusException) {
+            throw Lost(e);
+        }
+    }
+
+    /// <summary>A TLS alert or record error, which ends the session.</summary>
+    private S7CommPlusException Lost(IOException e) {
+        transport.Dispose();
+        return new S7CommPlusException.ConnectionLostException("TLS session failed: " + e.Message, e);
+    }
+
+    public bool WaitReadable(int millis) {
+        return protocol.GetAvailableInputBytes() > 0 || transport.WaitReadable(millis);
+    }
+
+    public bool Fill() {
+        if (protocol.GetAvailableInputBytes() > 0) {
+            return true;
+        }
+        if (protocol.IsClosed) {
+            throw new S7CommPlusException.ConnectionLostException("TLS session closed by peer");
+        }
+        byte[] records = transport.Receive();
+        try {
+            protocol.OfferInput(records);
+            Flush();
+        } catch (IOException e) when (e is not S7CommPlusException) {
+            throw Lost(e);
+        }
+        return protocol.GetAvailableInputBytes() > 0;
     }
 
     public byte[] Receive() {
@@ -273,11 +316,7 @@ internal sealed class TlsLink : SecureLink {
                 protocol.ReadInput(data, 0, available);
                 return data;
             }
-            if (protocol.IsClosed) {
-                throw new S7CommPlusException("TLS session closed by peer");
-            }
-            protocol.OfferInput(transport.Receive());
-            Flush();
+            Fill();
         }
     }
 

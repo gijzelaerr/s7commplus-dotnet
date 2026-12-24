@@ -83,9 +83,38 @@ public class Client : IDisposable {
     /// key of that family is tried on a fresh session until the PLC accepts one.
     /// </summary>
     public void Connect(string host, int port, Connection.Options options) {
+        // Options.Password is that of a V1 SessionKey session; over TLS it is not used.
+        Establish(new ConnectParams(host, port, options, options.tls == null ? options.password : null, null));
+    }
+
+    private void Establish(ConnectParams p) {
         Close();
-        parameters = new ConnectParams(host, port, options, null, null);
-        OpenSession(host, port, options);
+        parameters = p;
+        Open(p);
+    }
+
+    /// <summary>Opens a session and legitimates it; when that fails no session stays open.</summary>
+    private void Open(ConnectParams p) {
+        bool withPassword = p.Password != null && p.Password.Length != 0;
+        if (p.Options.tls == null) {
+            string previous = p.Options.password;
+            p.Options.Password(withPassword ? p.Password : "");
+            try {
+                OpenSession(p.Host, p.Port, p.Options);
+            } finally {
+                p.Options.Password(previous);
+            }
+            return;
+        }
+        OpenSession(p.Host, p.Port, p.Options);
+        if (withPassword) {
+            try {
+                connection.Authenticate(p.Password, p.Username == null ? "" : p.Username);
+            } catch (Exception) {
+                DropSession();
+                throw;
+            }
+        }
     }
 
     private void OpenSession(string host, int port, Connection.Options options) {
@@ -126,30 +155,25 @@ public class Client : IDisposable {
     /// </summary>
     public void Connect(string host, int port, Connection.Options options, string password, string username) {
         bool withPassword = password != null && password.Length != 0;
-        if (options.tls == null) {
-            if (withPassword && username != null && username.Length != 0) {
-                throw new S7CommPlusException("A user name login requires TLS");
-            }
-            string previous = options.password;
-            options.Password(withPassword ? password : "");
-            try {
-                Connect(host, port, options);
-            } finally {
-                options.Password(previous);
-            }
-            parameters = new ConnectParams(host, port, options, password, username);
-            return;
+        if (options.tls == null && withPassword && username != null && username.Length != 0) {
+            throw new S7CommPlusException("A user name login requires TLS");
         }
-        Connect(host, port, options);
-        parameters = new ConnectParams(host, port, options, password, username);
-        if (withPassword) {
-            Authenticate(password, username == null ? "" : username);
-        }
+        Establish(new ConnectParams(host, port, options, password, username));
     }
 
-    /// <summary>Legitimates the TLS session with a password (and a user name for user management).</summary>
+    /// <summary>
+    /// Legitimates the TLS session with a password (and a user name for user management). Once the PLC
+    /// accepts them, <c>Reconnect</c> uses them too.
+    /// </summary>
     public void Authenticate(string password, string username) {
-        Require().Authenticate(password, username);
+        Connection c = Require();
+        long? before = c.ProtectionLevel();
+        c.Authenticate(password, username);
+        // The level only drops when the PLC accepted a legitimation.
+        ConnectParams p = parameters;
+        if (p != null && c.ProtectionLevel() < before) {
+            parameters = p with { Password = password, Username = username };
+        }
     }
 
     /// <summary>Whether a session is open and its connection is up.</summary>
@@ -324,21 +348,7 @@ public class Client : IDisposable {
             throw new S7CommPlusException("Not connected");
         }
         DropSession();
-        bool withPassword = p.Password != null && p.Password.Length != 0;
-        if (p.Options.tls == null) {
-            string previous = p.Options.password;
-            p.Options.Password(withPassword ? p.Password : "");
-            try {
-                OpenSession(p.Host, p.Port, p.Options);
-            } finally {
-                p.Options.Password(previous);
-            }
-        } else {
-            OpenSession(p.Host, p.Port, p.Options);
-            if (withPassword) {
-                connection.Authenticate(p.Password, p.Username == null ? "" : p.Username);
-            }
-        }
+        Open(p);
         generation++;
     }
 
@@ -1296,11 +1306,9 @@ public class Client : IDisposable {
     /// </summary>
     public Subscriptions.Notification ReceiveSubscriptionNotification(long? subscriptionId, int timeoutMillis) {
         Connection c = Require();
-        if (subscriptionId != null) {
-            Subscriptions.Notification queued = subscriptions.Pop(subscriptionId.Value);
-            if (queued != null) {
-                return queued;
-            }
+        Subscriptions.Notification waiting = subscriptionId == null ? subscriptions.PopAny() : subscriptions.Pop(subscriptionId.Value);
+        if (waiting != null) {
+            return waiting;
         }
         long deadline = J.NanoTime() + timeoutMillis * 1_000_000L;
         while (true) {

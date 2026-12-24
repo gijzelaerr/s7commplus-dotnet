@@ -453,6 +453,17 @@ public static class Subscriptions {
             return State(id).queue.PollFirst();
         }
 
+        /// <summary>A queued notification of any subscription, or null.</summary>
+        internal Notification PopAny() {
+            foreach (State state in states.Values) {
+                Notification notification = state.queue.PollFirst();
+                if (notification != null) {
+                    return notification;
+                }
+            }
+            return null;
+        }
+
         internal Diagnostics Diagnostics(long id) {
             State state = State(id);
             return new Diagnostics(id, state.queue.Size(), state.dropped, state.missed);

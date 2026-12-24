@@ -112,7 +112,10 @@ public class S7CommPlusException : IOException {
         }
     }
 
-    /// <summary>The reply did not arrive in time; the session is closed.</summary>
+    /// <summary>
+    /// Something did not arrive in time. A connect, or a request whose reply did not come, closes the
+    /// session; a wait for a notification leaves it open.
+    /// </summary>
     public class TimeoutException : S7CommPlusException {
 
         public TimeoutException(string message) : base(message) {

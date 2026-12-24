@@ -57,6 +57,18 @@ sealed class FrameReader {
 
     /// <summary>Reads the next message; <c>check</c> may verify or transform each fragment's data.</summary>
     internal Message Read(FragmentCheck? check) {
+        return Read(check, false)!;
+    }
+
+    /// <summary>
+    /// As <c>Read</c>, for a client that waits for no reply: null when only SystemEvents had arrived, so
+    /// that the client does not wait for a message that need not follow.
+    /// </summary>
+    internal Message? ReadUnsolicited(FragmentCheck? check) {
+        return Read(check, true);
+    }
+
+    private Message? Read(FragmentCheck? check, bool unsolicited) {
         MemoryStream data = new MemoryStream();
         int fragments = 0;
         int systemEvents = 0;
@@ -76,6 +88,9 @@ sealed class FrameReader {
                     throw new S7CommPlusException("Too many S7CommPlus SystemEvents while waiting for a response");
                 }
                 SkipTrailer(Protocol.SYSTEM_EVENT);
+                if (unsolicited && version < 0 && Drained()) {
+                    return null;
+                }
                 continue;
             }
             if (version < 0) {
