@@ -73,3 +73,14 @@ from the library, which stays as lenient as the Python client.
 - `V1SessionKey`: the V1 SessionKey handshake, ported from s7commplus (HarpoS7-derived)
 - `Internal`: helpers with the semantics of the Java port this code was translated from
 - `src/S7CommPlus.ZlibDictionaries`: the LGPL preset dictionaries, as embedded resources
+
+## Stress test
+
+`integration/stress.py` puts the client behind a proxy that delays, drops, repeats and damages the replies of the
+s7commplus emulator, and checks that it never hangs, crashes or returns data of the wrong size, and that it recovers
+(CI runs it once a week, not on pull requests). `--session` is `plain`, `sessionkey` or `tls`:
+
+```console
+dotnet build -c Release tools/S7CommPlus.Stress
+python integration/stress.py --session tls -- dotnet tools/S7CommPlus.Stress/bin/Release/net8.0/s7commplus-stress.dll
+```

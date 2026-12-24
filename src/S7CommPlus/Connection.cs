@@ -1066,10 +1066,12 @@ public sealed class Connection : IDisposable {
                     if (!link.WaitReadable(0)) {
                         return null;
                     }
+                    link.SetTimeout(requestTimeout);
                     if (!link.Fill()) {
                         continue;
                     }
                 }
+                link.SetTimeout(requestTimeout);
                 data = ReadMessage(reader.ReadUnsolicited);
             } catch (Exception) {
                 CloseLink();
