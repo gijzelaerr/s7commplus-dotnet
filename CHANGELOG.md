@@ -22,6 +22,8 @@
   reconnects or says so; before, every later request on it could fail.
 - Structs nested deeper than 64 levels raise `DecodeException` instead of ending the process with a
   stack overflow.
+- The timeout bounds a whole reply. It restarted with every read, so a reply that trickled in could
+  hold a call for minutes.
 
 ## 0.2.0 (2026-12-23)
 

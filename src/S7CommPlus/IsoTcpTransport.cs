@@ -25,6 +25,9 @@ public sealed class IsoTcpTransport : IDisposable {
     private NetworkStream stream;
     private int dstRef;
     private int pduSize = 240;
+    private int timeout;
+    /// <summary>When, on <c>Environment.TickCount64</c>, the reply being read is late.</summary>
+    private long deadline;
 
     /// <summary>A transport to <c>host:port</c>; nothing is sent until it connects.</summary>
     public IsoTcpTransport(string host, int port, ConnectionType type) {
@@ -47,7 +50,7 @@ public sealed class IsoTcpTransport : IDisposable {
     public void Connect(int timeoutMillis) {
         try {
             socket = ConnectTcp(timeoutMillis);
-            socket.ReceiveTimeout = timeoutMillis;
+            SetTimeout(timeoutMillis);
             socket.SendTimeout = timeoutMillis;
             stream = new NetworkStream(socket, ownsSocket: false);
             ByteWriter cr = new ByteWriter().U8(COTP_CR).U16(0).U16(1).U8(0)
@@ -126,8 +129,13 @@ public sealed class IsoTcpTransport : IDisposable {
         }
     }
 
-    /// <summary>Sets the read timeout of one frame.</summary>
+    /// <summary>
+    /// Sets how long a whole reply may take, however many reads and frames it comes in; 0 is no
+    /// limit. The time runs from this call, and again from each <see cref="Send"/>.
+    /// </summary>
     public void SetTimeout(int millis) {
+        timeout = millis;
+        RestartDeadline();
         if (socket == null) {
             return;
         }
@@ -137,6 +145,26 @@ public sealed class IsoTcpTransport : IDisposable {
             // macOS refuses socket options (EINVAL) once the peer has reset the connection.
             Dispose();
             throw new S7CommPlusException.ConnectionLostException("Connection lost: " + e.Message, e);
+        }
+    }
+
+    private void RestartDeadline() {
+        deadline = Environment.TickCount64 + timeout;
+    }
+
+    /// <summary>Lets the next read wait only until the deadline.</summary>
+    private void LimitRead() {
+        if (timeout <= 0) {
+            return;
+        }
+        long left = deadline - Environment.TickCount64;
+        if (left <= 0) {
+            throw new IOException("Receive timeout", new SocketException((int) SocketError.TimedOut));
+        }
+        try {
+            socket.ReceiveTimeout = (int) left;
+        } catch (SocketException) {
+            // macOS refuses socket options once the peer has closed; a read then does not wait.
         }
     }
 
@@ -170,6 +198,7 @@ public sealed class IsoTcpTransport : IDisposable {
         while (read < count) {
             int n;
             try {
+                LimitRead();
                 n = stream.Read(buffer, read, count - read);
             } catch (IOException e) when (e.InnerException is SocketException { SocketErrorCode: SocketError.TimedOut }) {
                 Dispose();
@@ -206,6 +235,7 @@ public sealed class IsoTcpTransport : IDisposable {
         }
         try {
             WriteTpkt(ByteWriter.Concat(new byte[] {2, (byte) COTP_DT, (byte) 0x80}, data));
+            RestartDeadline();
         } catch (Exception e) when (e is IOException || e is SocketException || e is ObjectDisposedException) {
             Dispose();
             if (e is S7CommPlusException) {
