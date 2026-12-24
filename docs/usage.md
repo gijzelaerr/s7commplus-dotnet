@@ -45,6 +45,8 @@ TlsOptions tls = new TlsOptions().CaCertificates("plc-ca.pem");
 client.Connect("192.168.1.10", 102, new Connection.Options().Tls(tls));
 ```
 
+The certificate must chain to that CA and name the host or IP address given to `Connect`.
+
 Without a CA or a pinned fingerprint the PLC's certificate is not verified, as in s7commplus
 (PLCs present self-signed certificates). Pin it instead with
 `new TlsOptions().PinnedFingerprint(hex)` (the SHA-256 of the certificate);
@@ -140,6 +142,9 @@ byte[] speed = n.Values[1L]; // values are keyed by item position, from 1
 client.DeleteSubscription(id);
 ```
 
+When nothing comes in time it raises `S7CommPlusException.TimeoutException` and the session stays
+open. Other threads can use the client during the wait.
+
 `AddSubscriptionCallback(id, callback)` delivers notifications to a callback instead.
 `CreateSubscriptions(items)` spreads many items over several subscriptions.
 
@@ -163,7 +168,8 @@ client.SetPlcOperatingState(PlcInfo.STOP, 5000);          // and PlcInfo.RUN
 
 ## Reconnecting
 
-`Reconnect()` opens a new session with the parameters and password of the last `Connect`, and
+`Reconnect()` opens a new session with the parameters and password of the last `Connect` (or
+`Authenticate`), and
 `Resubscribe()` recreates the subscriptions the old session lost. With `AutoReconnect(true)` a
 read that finds the connection lost reconnects and runs once more. Writes are never retried.
 

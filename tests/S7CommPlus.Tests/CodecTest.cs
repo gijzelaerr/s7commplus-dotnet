@@ -104,4 +104,19 @@ public class CodecTest {
         }
         Assert.Equal(Legitimation.Mode.NEW, Legitimation.DecideMode("1;6ES7 212-1AE50-0XB0;V1.0"));
     }
+
+    [Fact]
+    public void DeeplyNestedStructsAreRefused() {
+        byte[] Nested(int depth) {
+            ByteWriter output = new ByteWriter();
+            for (int i = 0; i < depth; i++) {
+                output.U8(0).U8(DataType.STRUCT).U32(1).U8(1); // struct id 1, member key 1
+            }
+            output.U8(0).U8(DataType.USINT).U8(7);
+            return output.Bytes(new byte[depth]).ToByteArray();
+        }
+        Assert.Equal(new byte[] {7}, RawValues.Decode(Nested(64), 0).Bytes);
+        Assert.Throws<DecodeException>(() => RawValues.Decode(Nested(65), 0));
+        Assert.Throws<DecodeException>(() => RawValues.Decode(Nested(100_000), 0));
+    }
 }

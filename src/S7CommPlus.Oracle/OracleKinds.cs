@@ -1088,6 +1088,14 @@ static class OracleKinds {
 
         public void SetTimeout(int millis) {}
 
+        public bool WaitReadable(int millis) {
+            return true;
+        }
+
+        public bool Fill() {
+            return true;
+        }
+
         public bool Connected() {
             return true;
         }

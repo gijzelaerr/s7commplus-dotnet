@@ -37,9 +37,12 @@ public static class Requests {
         return new Address(output.ToByteArray(), 4 + lids.Size());
     }
 
-    /// <summary>The access area of a data block.</summary>
+    /// <summary>The access area of a data block; a number outside 1 to 65535 raises <c>ArgumentException</c>.</summary>
     public static long DbArea(int dbNumber) {
-        return Protocol.Ids.DB_ACCESS_AREA_BASE + (dbNumber & 0xffff);
+        if (dbNumber < 1 || dbNumber > 0xffff) {
+            throw new ArgumentException("data block numbers run from 1 to 65535, not " + dbNumber);
+        }
+        return Protocol.Ids.DB_ACCESS_AREA_BASE + dbNumber;
     }
 
     /// <summary>The classic-blob address of a byte range of a DB or a controller area.</summary>

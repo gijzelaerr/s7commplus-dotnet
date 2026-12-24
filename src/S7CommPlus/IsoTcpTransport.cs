@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Sockets;
 using System.Text;
 
@@ -45,16 +46,7 @@ public sealed class IsoTcpTransport : IDisposable {
     /// <summary>Opens the TCP connection and runs the COTP handshake within <c>timeoutMillis</c>.</summary>
     public void Connect(int timeoutMillis) {
         try {
-            socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
-            socket.NoDelay = true;
-            socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
-            using (var cancel = new CancellationTokenSource(timeoutMillis)) {
-                try {
-                    socket.ConnectAsync(host, port, cancel.Token).AsTask().GetAwaiter().GetResult();
-                } catch (OperationCanceledException) {
-                    throw new S7CommPlusException.TimeoutException("TCP connect to " + host + ":" + port + " timed out");
-                }
-            }
+            socket = ConnectTcp(timeoutMillis);
             socket.ReceiveTimeout = timeoutMillis;
             socket.SendTimeout = timeoutMillis;
             stream = new NetworkStream(socket, ownsSocket: false);
@@ -73,6 +65,35 @@ public sealed class IsoTcpTransport : IDisposable {
             }
             throw new S7CommPlusException("COTP connect to " + host + ":" + port + " failed: " + e.Message, e);
         }
+    }
+
+    /// <summary>
+    /// The first TCP connection one of the host's addresses accepts. Each gets a socket of its own:
+    /// Unix systems cannot use one again after a failed connect.
+    /// </summary>
+    private Socket ConnectTcp(int timeoutMillis) {
+        using var cancel = new CancellationTokenSource(timeoutMillis);
+        SocketException? failure = null;
+        try {
+            foreach (IPAddress address in Dns.GetHostAddressesAsync(host, cancel.Token).GetAwaiter().GetResult()) {
+                Socket candidate = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+                try {
+                    candidate.NoDelay = true;
+                    candidate.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+                    candidate.ConnectAsync(new IPEndPoint(address, port), cancel.Token).AsTask().GetAwaiter().GetResult();
+                    return candidate;
+                } catch (Exception e) {
+                    candidate.Dispose();
+                    if (e is not SocketException refused) {
+                        throw;
+                    }
+                    failure = refused;
+                }
+            }
+        } catch (OperationCanceledException) {
+            throw new S7CommPlusException.TimeoutException("TCP connect to " + host + ":" + port + " timed out");
+        }
+        throw failure ?? new SocketException((int) SocketError.HostNotFound);
     }
 
     private void ParseConnectionConfirm(byte[] data) {
@@ -115,6 +136,22 @@ public sealed class IsoTcpTransport : IDisposable {
         } catch (Exception e) when (e is SocketException || e is ObjectDisposedException) {
             // macOS refuses socket options (EINVAL) once the peer has reset the connection.
             Dispose();
+            throw new S7CommPlusException.ConnectionLostException("Connection lost: " + e.Message, e);
+        }
+    }
+
+    /// <summary>
+    /// Waits up to <c>millis</c> for the peer to send something or to close the connection, without
+    /// reading it; a timeout leaves the connection open.
+    /// </summary>
+    internal bool WaitReadable(int millis) {
+        Socket? current = socket;
+        if (current == null) {
+            throw new S7CommPlusException.ConnectionLostException("Connection lost");
+        }
+        try {
+            return current.Poll(TimeSpan.FromMilliseconds(millis), SelectMode.SelectRead);
+        } catch (Exception e) when (e is SocketException || e is ObjectDisposedException) {
             throw new S7CommPlusException.ConnectionLostException("Connection lost: " + e.Message, e);
         }
     }

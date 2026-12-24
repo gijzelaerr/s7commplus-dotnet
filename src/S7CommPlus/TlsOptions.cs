@@ -15,7 +15,10 @@ public sealed class TlsOptions {
     internal string? clientKey;
     internal byte[]? pinnedFingerprint;
 
-    /// <summary>PEM file of the CA certificates the PLC's certificate must chain to.</summary>
+    /// <summary>
+    /// PEM file of the CA certificates the PLC's certificate must chain to. The certificate must also name
+    /// the host or IP address given to <c>Connect</c>; pin a certificate that does not.
+    /// </summary>
     public TlsOptions CaCertificates(string pemPath) {
         caCertificates = pemPath;
         return this;
