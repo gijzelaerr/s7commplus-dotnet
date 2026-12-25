@@ -96,12 +96,13 @@ public sealed partial class S7CommPlusClient {
 
     private async Task<IReadOnlyList<byte[]?>> ReadItemsAsync(IEnumerable<Requests.Address> items, CancellationToken cancellationToken) {
         Connection session = Session();
+        List<RequestPlanner.Chunk<Requests.Address>> chunks = Plan(session, items,
+                part => Requests.ReadPayload(part, session.QualifierVersion));
+        List<byte[]> replies = await session.SendRequestsAsync(Protocol.Function.GET_MULTI_VARIABLES,
+                chunks.Select(chunk => chunk.Payload).ToList(), 4, options.MaxParallelRequests, cancellationToken).ConfigureAwait(false);
         List<byte[]?> values = new();
-        foreach (RequestPlanner.Chunk<Requests.Address> chunk in Plan(session, items,
-                part => Requests.ReadPayload(part, session.QualifierVersion))) {
-            byte[] reply = await session.SendRequestAsync(Protocol.Function.GET_MULTI_VARIABLES, chunk.Payload, 4, cancellationToken)
-                    .ConfigureAwait(false);
-            values.AddRange(Replies.ReadValues(reply, chunk.Items.Count));
+        for (int i = 0; i < chunks.Count; i++) {
+            values.AddRange(Replies.ReadValues(replies[i], chunks[i].Items.Count));
         }
         return values;
     }

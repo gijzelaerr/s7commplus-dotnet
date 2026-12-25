@@ -68,6 +68,11 @@ Fixes:
   before, every later request on it could fail.
 - Structures nested deeper than 64 levels raise an exception instead of ending the process with a stack overflow.
 - The timeout bounds a whole reply. It restarted with every read, so a reply that trickled in could hold a call for minutes.
+- A read of many items or tags sends up to 8 of the requests it is split into at once instead of waiting for each reply.
+  A script that sent the same requests to lab PLCs over a VPN read 800 tags 5 to 7 times as fast from two S7-1500s and
+  2.6 times from an S7-1200. `S7CommPlusClientOptions.MaxParallelRequests` changes the number; 1 is the old behaviour.
+  Writes still go one at a time.
+- Connecting with a V1 SessionKey takes about 20 ms less CPU time.
 
 ## 0.2.0 (2026-12-23)
 

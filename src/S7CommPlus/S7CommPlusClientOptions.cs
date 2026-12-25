@@ -53,6 +53,12 @@ public sealed class S7CommPlusClientOptions {
     public int MaxRequestBytes { get; init; } = 900;
 
     /// <summary>
+    /// How many of the requests of a larger read may be on their way at once (8). 1 waits for each reply before the next
+    /// request, as writes always do.
+    /// </summary>
+    public int MaxParallelRequests { get; init; } = 8;
+
+    /// <summary>
     /// Whether a read that finds the connection lost connects again and runs once more (no). A write is never repeated,
     /// as the lost one may have reached the PLC; nor is a read that timed out, but the next one connects again. While
     /// data or alarm subscriptions depend on the session, a read raises
@@ -84,6 +90,9 @@ public sealed class S7CommPlusClientOptions {
         CheckTimeout(SessionKeyRenewalInterval, nameof(SessionKeyRenewalInterval));
         if (MaxItemsPerRequest < 0 || MaxRequestBytes < 0) {
             throw new ArgumentException("MaxItemsPerRequest and MaxRequestBytes must be 0 (no limit) or more");
+        }
+        if (MaxParallelRequests < 1) {
+            throw new ArgumentException("MaxParallelRequests must be 1 or more");
         }
         if (AutoReconnectMinInterval < TimeSpan.Zero) {
             throw new ArgumentException("AutoReconnectMinInterval must be 0 or more");
