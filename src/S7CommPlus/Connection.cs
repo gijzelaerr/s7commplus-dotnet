@@ -943,7 +943,7 @@ public sealed class Connection : IDisposable {
             FrameReader.Message? message = read(null);
             return message == null ? null : ApplicationData(message);
         }
-        FragmentHmac verifier = new FragmentHmac(sessionKey);
+        FragmentHmac verifier = new FragmentHmac(sessionKey, keyFamily);
         try {
             return read((version, fragment) => {
                 if (version != Protocol.V3) {

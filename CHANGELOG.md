@@ -24,6 +24,9 @@
   stack overflow.
 - The timeout bounds a whole reply. It restarted with every read, so a reply that trickled in could
   hold a call for minutes.
+- A reply in several fragments whose later fragments each carry only an HMAC of their own is accepted
+  from an S7-1200 only. S7-1500 controllers and S7-PLCSIM chain the HMACs of a reply, so theirs must.
+  `FragmentHmac` takes the key family.
 
 ## 0.2.0 (2026-12-23)
 
