@@ -19,9 +19,20 @@ public sealed partial class S7CommPlusClient {
         return RetryingAsync(token => ReadDbCoreAsync(ranges, token), cancellationToken);
     }
 
-    private Task<IReadOnlyList<byte[]?>> ReadDbCoreAsync(IReadOnlyList<DbRange> ranges, CancellationToken cancellationToken) {
-        return ReadItemsAsync(ranges.Select(range => Requests.RangeAddress(Requests.DbArea(range.Db),
-                Protocol.Ids.DB_VALUE_ACTUAL, range.Start, range.Length)), cancellationToken);
+    private async Task<IReadOnlyList<byte[]?>> ReadDbCoreAsync(IReadOnlyList<DbRange> ranges, CancellationToken cancellationToken) {
+        IReadOnlyList<byte[]?> values = await ReadItemsAsync(ranges.Select(range => Requests.RangeAddress(Requests.DbArea(range.Db),
+                Protocol.Ids.DB_VALUE_ACTUAL, range.Start, range.Length)), cancellationToken).ConfigureAwait(false);
+        for (int i = 0; i < values.Count; i++) {
+            CheckSize(values[i], ranges[i].Length);
+        }
+        return values;
+    }
+
+    /// <summary>Refuses a value that is not the size that was asked for; null is a range the PLC could not read.</summary>
+    internal static void CheckSize(byte[]? value, int length) {
+        if (value != null && value.Length != length) {
+            throw new S7CommPlusException(Invariant($"The PLC returned {value.Length} bytes for a read of {length}"));
+        }
     }
 
     /// <summary>Writes bytes to a data block with standard access.</summary>
@@ -43,6 +54,7 @@ public sealed partial class S7CommPlusClient {
     public Task<byte[]> ReadAreaAsync(PlcArea area, int start, int length, CancellationToken cancellationToken = default) {
         return RetryingAsync(async token => {
             IReadOnlyList<byte[]?> values = await ReadItemsAsync([AreaAddress(area, start, length)], token).ConfigureAwait(false);
+            CheckSize(values[0], length);
             return values[0] ?? throw new S7CommPlusException(Invariant($"The PLC could not read {length} bytes at offset {start} of the {area}"));
         }, cancellationToken);
     }
