@@ -139,17 +139,22 @@ public class SessionKeyTest {
         byte[] key = Bytes.Of("000102030405060708090a0b0c0d0e0f1011121314151617");
         byte[] first = "first".JGetBytes(Encoding.UTF8);
         byte[] second = "second".JGetBytes(Encoding.UTF8);
-        // Independent tags.
-        FragmentHmac verifier = new FragmentHmac(key);
+        // Independent tags, from an S7-1200 only.
+        FragmentHmac verifier = new FragmentHmac(key, KeyFamily.S7_1200);
         Assert.Equal(first, verifier.Verify(IsSealed(Bytes.HmacSha256(key, first), first)));
         Assert.Equal(second, verifier.Verify(IsSealed(Bytes.HmacSha256(key, second), second)));
+        foreach (KeyFamily family in new[] { KeyFamily.S7_1500, KeyFamily.PLCSIM }) {
+            FragmentHmac other = new FragmentHmac(key, family);
+            other.Verify(IsSealed(Bytes.HmacSha256(key, first), first));
+            Assert.ThrowsAny<FragmentHmac.IntegrityFailure>(() => other.Verify(IsSealed(Bytes.HmacSha256(key, second), second)));
+        }
         // Feed-forward: the second tag covers the first tag and the data.
-        verifier = new FragmentHmac(key);
+        verifier = new FragmentHmac(key, KeyFamily.PLCSIM);
         byte[] tag = Bytes.HmacSha256(key, first);
         verifier.Verify(IsSealed(tag, first));
         Assert.Equal(second, verifier.Verify(IsSealed(Bytes.HmacSha256(key, tag, second), second)));
         // A wrong tag is refused.
-        FragmentHmac strict = new FragmentHmac(key);
+        FragmentHmac strict = new FragmentHmac(key, KeyFamily.S7_1500);
         Assert.ThrowsAny<FragmentHmac.IntegrityFailure>(() => strict.Verify(IsSealed(new byte[32], first)));
     }
 
