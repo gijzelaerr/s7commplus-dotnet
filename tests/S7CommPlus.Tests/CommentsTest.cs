@@ -43,10 +43,9 @@ public class CommentsTest {
             return J.ListOf("error");
         }
         List<string> output = new();
-        output.Add("present\t" + string.Join(",", comments.LanguagesPresent()));
+        output.Add("present\t" + string.Join(",", comments.Languages));
         foreach (string name in comments.Keys.OrderBy(k => k, StringComparer.Ordinal)) {
-            List<string> texts = new();
-            comments.Languages(name).ForEach((language, comment) => texts.Add(language + "=" + comment));
+            List<string> texts = comments.GetTexts(name).Select(text => text.Key + "=" + text.Value).ToList();
             output.Add(name + "\t" + string.Join("|", texts));
         }
         return output;
@@ -117,16 +116,16 @@ public class CommentsTest {
         Assert.Equal("Werte", comments.Find("DB1.values[1]", "de-DE"));
         Assert.Equal("Werte", comments.Find("DB1.values[1]"));
         Assert.Equal("Werte", comments.Find("DB1.values[2]"));
-        Assert.Equal(new Dictionary<string, string> {["en-US"] = "First value", ["de-DE"] = "Werte"}, comments.Languages("DB1.values[1]"));
-        Assert.Equal(new Dictionary<string, string> {["de-DE"] = "Werte"}, comments.Languages("DB1.values[2]"));
-        Assert.True(comments.Languages("DB1.other[2]").IsEmpty());
+        Assert.Equal(new Dictionary<string, string> {["en-US"] = "First value", ["de-DE"] = "Werte"}, comments.GetTexts("DB1.values[1]"));
+        Assert.Equal(new Dictionary<string, string> {["de-DE"] = "Werte"}, comments.GetTexts("DB1.values[2]"));
+        Assert.True(comments.GetTexts("DB1.other[2]").IsEmpty());
     }
 
     [Fact]
     public void DefaultIsTheFirstLanguageSeenForEveryName() {
         Comments comments = Comments("DB.a", "en-US", "A", "DB.a", "de-DE", "A-de", "DB.b", "de-DE", "B-de", "DB.b",
                 "en-US", "B", "DB.c", "de-DE", "C-de");
-        Assert.Equal(J.ListOf("en-US", "de-DE"), comments.LanguagesPresent());
+        Assert.Equal(J.ListOf("en-US", "de-DE"), comments.Languages);
         Assert.Equal("A", comments.Get("DB.a"));
         Assert.Equal("B", comments.Get("DB.b"));
         Assert.Equal("B", comments.Find("DB.b"));

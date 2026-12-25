@@ -10,7 +10,7 @@ namespace S7CommPlus;
 /// widened), BLOB and WSTRING data, the elements of fixed and dynamic arrays, the data of a sparse
 /// BLOB or WSTRING array joined, the members of a struct joined, and a packed struct's bytes.
 /// </summary>
-public static class RawValues {
+internal static class RawValues {
 
     /// <summary>The bytes and how many input bytes they took.</summary>
     public sealed record Decoded(byte[] Bytes, int Consumed) {}

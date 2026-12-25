@@ -32,11 +32,11 @@ block interface descriptions need; see the [usage guide](docs/usage.md#program-i
 ```csharp
 using S7CommPlus;
 
-using Client client = new Client();
-client.Connect("192.168.1.10", 102);
-byte[] data = client.DbRead(1, 0, 4);
-client.DbWrite(1, 0, new byte[] {1, 2, 3, 4});
-object speed = client.ReadValue("Motor.Speed"); // a name that Browse() lists
+await using var client = new S7CommPlusClient("192.168.1.10");
+await client.ConnectAsync();
+byte[] data = await client.ReadDbAsync(1, 0, 4);
+await client.WriteDbAsync(1, 0, [1, 2, 3, 4]);
+object speed = await client.ReadValueAsync("Motor.Speed"); // a name that BrowseAsync lists
 ```
 
 ## Documentation
@@ -88,6 +88,6 @@ This project is one of a family of open-source Siemens S7 libraries and tools:
 MIT; see [LICENSE](LICENSE). The V1 SessionKey code derives from [HarpoS7](https://github.com/bonk-dev/HarpoS7) (MIT, see
 [LICENSE-HarpoS7](LICENSE-HarpoS7)).
 
-The zlib preset dictionaries that `GetComments()` and block interface descriptions need come from
+The zlib preset dictionaries that `GetCommentsAsync` and block interface descriptions need come from
 thomas-v2/S7CommPlusDriver under the LGPL-3.0, so they ship in the separate, optional package
 `S7CommPlus.ZlibDictionaries`; the `S7CommPlus` package is MIT only.

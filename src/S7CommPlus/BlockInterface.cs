@@ -11,7 +11,7 @@ namespace S7CommPlus;
 /// of a DB declared of a UDT) and the other types it references. <c>ResolveIdPath</c> turns the
 /// colon-joined id paths of <c>LineComm</c> comments into member names.
 /// </summary>
-public sealed record BlockInterface(List<BlockInterface.Member> Members, string Source, HashSet<string> References, string Kind) {
+internal sealed record BlockInterface(List<BlockInterface.Member> Members, string Source, HashSet<string> References, string Kind) {
     private static readonly Logger LOG = Logger.GetLogger(typeof(BlockInterface));
 
 

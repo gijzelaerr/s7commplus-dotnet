@@ -10,7 +10,7 @@ namespace S7CommPlus;
 /// and <c>identification.py</c> (TIA Portal V21 captures of a CPU 1211C FW V4.5.2 and a CPU
 /// 1512SP F-1 PN FW V1.8.4).
 /// </summary>
-public static class PlcInfo {
+internal static class PlcInfo {
     private static readonly Logger LOG = Logger.GetLogger(typeof(PlcInfo));
 
 
@@ -69,7 +69,7 @@ public static class PlcInfo {
             Vlq.Decoded id;
             try {
                 id = Vlq.DecodeUInt32(reply, offset);
-            } catch (Exception e) when (e is not IOException) {
+            } catch (Exception e) when (e is not S7CommPlusException) {
                 continue;
             }
             int valueOffset = offset + id.Consumed;
@@ -136,7 +136,7 @@ public static class PlcInfo {
                 }
                 offset += RawValues.Decode(reply, offset).Consumed;
             }
-        } catch (Exception e) when (e is not IOException) {
+        } catch (Exception e) when (e is not S7CommPlusException) {
             return null;
         }
         return null;
@@ -174,7 +174,7 @@ public static class PlcInfo {
             }
             int datatype = reply[offset + 1] & 0xff;
             return new Variable(datatype, RawValues.Decode(reply, offset).Bytes);
-        } catch (Exception e) when (e is not IOException) {
+        } catch (Exception e) when (e is not S7CommPlusException) {
             throw new S7CommPlusException("Malformed " + operation + " reply: " + e.Message, e);
         }
     }
@@ -218,7 +218,7 @@ public static class PlcInfo {
             Variable v;
             try {
                 v = ParseVariableReply(e.GetValue(), "Read of the " + what);
-            } catch (S7CommPlusException.ReturnValueException refused) {
+            } catch (S7CommPlusReturnValueException refused) {
                 LOG.Info(refused.Message);
                 continue;
             }

@@ -13,12 +13,12 @@ namespace S7CommPlus;
 /// </summary>
 public class BlockPropertiesTest {
     /// <summary>The "field&lt;TAB&gt;value" lines of integration/block_property_vectors.py for a result.</summary>
-    internal static List<string> Lines(BlockProperties props) {
+    internal static List<string> Lines(BlockPropertiesReply props) {
         List<string> output = new();
         // the record's components, in declaration order
-        foreach (System.Reflection.ParameterInfo component in typeof(BlockProperties).GetConstructors()
+        foreach (System.Reflection.ParameterInfo component in typeof(BlockPropertiesReply).GetConstructors()
                 .OrderByDescending(c => c.GetParameters().Length).First().GetParameters()) {
-            object value = typeof(BlockProperties).GetProperty(component.Name!)!.GetValue(props);
+            object value = typeof(BlockPropertiesReply).GetProperty(component.Name!)!.GetValue(props);
             string text;
             if (value == null) {
                 text = "-";
@@ -60,7 +60,7 @@ public class BlockPropertiesTest {
             }
             List<string> lines = J.ListOf(block.Trim().JSplit("\\r?\\n"));
             string[] head = lines.Get(0).JSplit("\t");
-            BlockProperties props = BlockProperties.Parse(ByteWriter.Unhex(head[2]), J.ParseLong(head[1], 16));
+            BlockPropertiesReply props = BlockPropertiesReply.Parse(ByteWriter.Unhex(head[2]), J.ParseLong(head[1], 16));
             Assert.True(lines.SubList(1, lines.Size()).SequenceEqual(Lines(props)),
                     head[0] + ":\n" + string.Join("\n", lines.SubList(1, lines.Size())) + "\n---\n" + string.Join("\n", Lines(props)));
             blocks++;
@@ -71,37 +71,37 @@ public class BlockPropertiesTest {
     [Fact]
     public void TechnologyObject() {
         // The SpeedAxis of a CPU 1512SP F-1 PN FW V4.1.6: DB 333, ClassId 4600, type info 0x02040035 (lab, 2026-12-17)
-        BlockProperties props = BlockProperties.Parse(ByteWriter.Unhex(
+        BlockPropertiesReply props = BlockPropertiesReply.Parse(ByteWriter.Unhex(
                 "000000000305a18a0e014da3782800a38169001505417869735fa2"), 0x8a0e014dL);
         Assert.Equal("DB", props.BlockType);
-        Assert.Equal("technology_object", BlockProperties.DatablockKind(new Dictionary<string, string>(), 0x02040035L, 333L));
-        Assert.Equal("technology_object", BlockProperties.DatablockKind(
+        Assert.Equal("technology_object", BlockPropertiesReply.DatablockKind(new Dictionary<string, string>(), 0x02040035L, 333L));
+        Assert.Equal("technology_object", BlockPropertiesReply.DatablockKind(
                 new Dictionary<string, string> { ["type"] = "IDBofFBT", ["oftype"] = "FBT" }, 0x02040035L, 333L));
         // an F-runtime instance DB
-        Assert.Equal("instance", BlockProperties.DatablockKind(new Dictionary<string, string>(), 0x02050087L, 30000L));
-        Client.ProgramObject axis = new(0x8a0e014dL, Protocol.Ids.TECHNOLOGY_OBJECT_CLASS_RID, "SpeedAxis_1", null);
+        Assert.Equal("instance", BlockPropertiesReply.DatablockKind(new Dictionary<string, string>(), 0x02050087L, 30000L));
+        ProgramObjectEntry axis = new(0x8a0e014dL, Protocol.Ids.TECHNOLOGY_OBJECT_CLASS_RID, "SpeedAxis_1", null);
         Assert.True(axis.IsDatablock());
         Assert.Equal(333L, axis.Number);
-        Assert.False(new Client.ProgramObject(0x02040035L, Protocol.Ids.TECHNOLOGY_OBJECT_CLASS_RID, "", null).IsDatablock());
+        Assert.False(new ProgramObjectEntry(0x02040035L, Protocol.Ids.TECHNOLOGY_OBJECT_CLASS_RID, "", null).IsDatablock());
     }
 
     [Fact]
     public void Accessors() {
-        BlockProperties props = BlockProperties.Parse(ByteWriter.Unhex(
+        BlockPropertiesReply props = BlockPropertiesReply.Parse(ByteWriter.Unhex(
                 "000000000305a18a0e000a940e2800a3816900151147545f456c656d656e746172795f4f7074a2"), 0x8a0e000aL);
         Assert.Equal("GT_Elementary_Opt", props.Name);
         Assert.Equal("DB", props.BlockType);
         Assert.Equal("unknown", props.DbKind); // neither an IdentES document nor a type-info RID
         Assert.Null(props.LastLoaded());
-        Assert.Equal("DB", BlockProperties.LanguageName(5));
-        Assert.Equal("language 9", BlockProperties.LanguageName(9));
-        Assert.Equal("en-US", BlockProperties.LanguageTag(1033));
-        Assert.Equal("1081", BlockProperties.LanguageTag(1081));
-        BlockProperties loaded = new BlockProperties(null, null, null, null, null, null, null, null, 1797101775546246001L,
+        Assert.Equal("DB", BlockPropertiesReply.LanguageName(5));
+        Assert.Equal("language 9", BlockPropertiesReply.LanguageName(9));
+        Assert.Equal("en-US", BlockPropertiesReply.LanguageTag(1033));
+        Assert.Equal("1081", BlockPropertiesReply.LanguageTag(1081));
+        BlockPropertiesReply loaded = new BlockPropertiesReply(null, null, null, null, null, null, null, null, 1797101775546246001L,
                 new(), new(), null, null, null, null, null, null, null, null, null, null);
         Assert.Equal(DateTimeOffset.Parse("2026-12-12T18:56:15.5462460Z", System.Globalization.CultureInfo.InvariantCulture), loaded.LastLoaded());
-        Assert.ThrowsAny<S7CommPlusException>(() => BlockProperties.Parse(ByteWriter.Unhex("00a18a0e000a"), 0x8a0e000aL));
-        Assert.ThrowsAny<S7CommPlusException>(() => BlockProperties.Parse(ByteWriter.Unhex("00"), 0x8a0e000aL));
+        Assert.ThrowsAny<S7CommPlusException>(() => BlockPropertiesReply.Parse(ByteWriter.Unhex("00a18a0e000a"), 0x8a0e000aL));
+        Assert.ThrowsAny<S7CommPlusException>(() => BlockPropertiesReply.Parse(ByteWriter.Unhex("00"), 0x8a0e000aL));
     }
 
     [Fact]
@@ -139,7 +139,7 @@ public class BlockPropertiesTest {
             }
             Assert.Equal(1, Blobs.LoadDictionaries(dir));
             File.WriteAllText(Path.Combine(dir, file), "not the dictionary");
-            Assert.ThrowsAny<IOException>(() => Blobs.LoadDictionaries(dir));
+            Assert.Throws<InvalidDataException>(() => Blobs.LoadDictionaries(dir));
             Assert.Equal(0, Blobs.LoadDictionaries(Path.Combine(dir, "missing")));
         } finally {
             Directory.Delete(dir, true);

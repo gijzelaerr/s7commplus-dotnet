@@ -8,7 +8,7 @@ namespace S7CommPlus.V1SessionKey;
 /// key family, then the key id). Copied from s7commplus <c>v1_session_key/keys.py</c>, which takes
 /// them from HarpoS7 (MIT).
 /// </summary>
-public static class PublicKeys {
+internal static class PublicKeys {
     private static readonly Dictionary<string, byte[]> KEYS = new();
 
 

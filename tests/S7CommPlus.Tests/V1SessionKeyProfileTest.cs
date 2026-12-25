@@ -19,16 +19,16 @@ public class V1SessionKeyProfileTest {
 
     [Fact]
     public void DataRequestsUseTheV2QualifierOnAV1SessionKeySession() {
-        Assert.Equal(Protocol.V2, Connection.QualifierVersion(Protocol.V1, true));
-        Assert.Equal(Protocol.V1, Connection.QualifierVersion(Protocol.V1, false));
-        Assert.Equal(Protocol.V2, Connection.QualifierVersion(Protocol.V2, false));
-        Assert.Equal(Protocol.V3, Connection.QualifierVersion(Protocol.V3, false));
+        Assert.Equal(Protocol.V2, Connection.SelectQualifierVersion(Protocol.V1, true));
+        Assert.Equal(Protocol.V1, Connection.SelectQualifierVersion(Protocol.V1, false));
+        Assert.Equal(Protocol.V2, Connection.SelectQualifierVersion(Protocol.V2, false));
+        Assert.Equal(Protocol.V3, Connection.SelectQualifierVersion(Protocol.V3, false));
     }
 
     [Fact]
     public void SymbolicReadMatchesTheCapturedRequest() {
         byte[] payload = Requests.ReadPayload(J.ListOf(Requests.SymbolicAddress(Requests.DbArea(1), J.ListOf(1L), 0)),
-                Connection.QualifierVersion(Protocol.V1, true));
+                Connection.SelectQualifierVersion(Protocol.V1, true));
         byte[] body = ByteWriter.Concat(J.CopyOf(payload, payload.Length - 4), Vlq.EncodeUInt32(2),
                 J.CopyOfRange(payload, payload.Length - 4, payload.Length));
         byte[] header = ByteWriter.Unhex("310000054c00000005000003a334");

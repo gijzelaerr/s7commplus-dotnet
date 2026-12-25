@@ -13,7 +13,7 @@ namespace S7CommPlus;
 /// to the class path, or call <c>.LoadDictionaries(Path)</c> with a folder that holds them.
 /// Without them, decompressing a stream that names a dictionary throws.
 /// </summary>
-public static class Blobs {
+internal static class Blobs {
 
     private static readonly Logger LOG = Logger.GetLogger(typeof(Blobs));
 
@@ -108,7 +108,7 @@ public static class Blobs {
                 end--;
             }
             if (Inflate.Adler32(bytes, 0, end) != entry.Key) {
-                throw new IOException(J.Format("%s does not match its Adler-32 %08x", file, entry.Key));
+                throw new InvalidDataException(J.Format("%s does not match its Adler-32 %08x", file, entry.Key));
             }
             Store(entry.Key, bytes);
             loaded++;

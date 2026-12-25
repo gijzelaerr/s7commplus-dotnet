@@ -10,7 +10,7 @@ namespace S7CommPlus;
 /// <c>TlsLegitimation.lean</c> define them (ported there from s7commplus <c>legitimation.py</c>,
 /// <c>_session_core.py</c> and <c>_handshake.py</c>).
 /// </summary>
-public static class Legitimation {
+internal static class Legitimation {
 
     /// <summary>The legitimation exchange a firmware expects.</summary>
     public enum Mode {
@@ -159,7 +159,7 @@ public static class Legitimation {
                     break;
                 }
             }
-        } catch (Exception e) when (e is not IOException) {
+        } catch (Exception e) when (e is not S7CommPlusException) {
             // keep what decoded before the damage
         }
         long? system = elements.Get(315L);

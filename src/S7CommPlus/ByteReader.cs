@@ -8,7 +8,7 @@ namespace S7CommPlus;
 /// A bounded cursor over bytes. Every read checks the bounds and throws <c>DecodeException</c>
 /// instead of reading past the end, so decoders built on it never index out of range.
 /// </summary>
-public sealed class ByteReader {
+internal sealed class ByteReader {
     private readonly byte[] data;
     private readonly int end;
     private int offset;

@@ -1,11 +1,9 @@
-using System.Text;
-using S7CommPlus.V1SessionKey;
+#nullable enable
 
 namespace S7CommPlus;
 
-
 /// <summary>S7CommPlus bytes directly in COTP data TPDUs.</summary>
-sealed class PlainLink : Link {
+internal sealed class PlainLink : Link {
     private readonly IsoTcpTransport transport;
     private byte[]? filled;
 
@@ -13,42 +11,39 @@ sealed class PlainLink : Link {
         this.transport = transport;
     }
 
-    public void Send(byte[] data) {
-        transport.Send(data);
+    public bool Connected => transport.Connected;
+
+    public bool HasInput => filled != null || transport.HasInput;
+
+    public Task SendAsync(byte[] data, CancellationToken cancellationToken) {
+        return transport.SendAsync(data, cancellationToken);
     }
 
-    public byte[] Receive() {
-        if (filled != null) {
-            byte[] ready = filled;
-            filled = null;
-            return ready;
-        }
+    public async Task<byte[]> ReceiveAsync(CancellationToken cancellationToken) {
         while (true) {
-            byte[] data = transport.Receive();
-            if (data.Length > 0) {
-                return data;
+            if (filled != null) {
+                byte[] ready = filled;
+                filled = null;
+                return ready;
             }
+            await FillAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 
-    public bool WaitReadable(int millis) {
-        return filled != null || transport.WaitReadable(millis);
+    public Task WaitReadableAsync(CancellationToken cancellationToken) {
+        return transport.WaitReadableAsync(cancellationToken);
     }
 
-    public bool Fill() {
+    public async Task<bool> FillAsync(CancellationToken cancellationToken) {
         if (filled == null) {
-            byte[] data = transport.Receive();
+            byte[] data = await transport.ReceiveAsync(cancellationToken).ConfigureAwait(false);
             filled = data.Length > 0 ? data : null;
         }
         return filled != null;
     }
 
-    public void SetTimeout(int millis) {
-        transport.SetTimeout(millis);
-    }
-
-    public bool Connected() {
-        return transport.Connected();
+    public Task EndAsync(CancellationToken cancellationToken) {
+        return Task.CompletedTask;
     }
 
     public void Dispose() {

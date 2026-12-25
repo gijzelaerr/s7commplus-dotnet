@@ -8,7 +8,7 @@ namespace S7CommPlus.V1SessionKey;
 /// The PLCSIM primitives with their random draws given, for the conformance decoder oracle. Not
 /// part of the API.
 /// </summary>
-public static class OracleHooks {
+internal static class OracleHooks {
 
     /// <summary>AES-GCM with a 24-byte tag state as PLCSIM uses it: the ciphertext and the 16-byte tag.</summary>
     public static byte[][] Gcm24(byte[] key, byte[] iv, byte[] plaintext) {

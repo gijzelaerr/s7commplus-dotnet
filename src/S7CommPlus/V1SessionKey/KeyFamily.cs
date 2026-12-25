@@ -3,7 +3,7 @@ using System.Text;
 namespace S7CommPlus.V1SessionKey;
 
 /// <summary>The public-key family of a V1 SessionKey PLC: the first byte of its fingerprint.</summary>
-public sealed class KeyFamily {
+internal sealed class KeyFamily {
     public static readonly KeyFamily S7_1500 = new(0, 40, 180, 1, 16, 60, "S7_1500");
     public static readonly KeyFamily S7_1200 = new(1, 40, 180, 0x101, 0x110, 60, "S7_1200");
     public static readonly KeyFamily PLCSIM = new(3, 64, 216, 0x301, 0x310, 96, "PLCSIM");

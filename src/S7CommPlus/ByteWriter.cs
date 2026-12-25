@@ -5,7 +5,7 @@ namespace S7CommPlus;
 
 
 /// <summary>Big-endian and VLQ output.</summary>
-public sealed class ByteWriter {
+internal sealed class ByteWriter {
     private readonly MemoryStream output = new MemoryStream();
 
     /// <summary>An empty writer.</summary>

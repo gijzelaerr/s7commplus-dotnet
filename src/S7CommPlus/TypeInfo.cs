@@ -10,7 +10,7 @@ namespace S7CommPlus;
 /// 16-bit length, closed by a block of length 0. The first block of a vartype list starts with a
 /// 4-byte FirstId. An element must end exactly at its block's end.
 /// </summary>
-public static class TypeInfo {
+internal static class TypeInfo {
 
     /// <summary>The byte size of each POffsetInfoType, by the selector in bits 12-15 of the attribute flags.</summary>
     internal static int OffsetInfoSize(int kind) {

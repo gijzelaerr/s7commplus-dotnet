@@ -14,7 +14,7 @@ namespace S7CommPlus;
 ///
 /// <c>DecodeUInt32</c> returns a <c>long</c> and <c>DecodeUInt64</c> the 64-bit pattern as a <c>long</c>: cast it to <c>ulong</c> to read it unsigned.
 /// </summary>
-public static class Vlq {
+internal static class Vlq {
 
     /// <summary>A decoded value and the number of bytes it took.</summary>
     public sealed record Decoded(long Value, int Consumed) {}

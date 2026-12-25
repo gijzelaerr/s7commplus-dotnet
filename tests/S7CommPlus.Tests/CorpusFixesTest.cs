@@ -18,14 +18,14 @@ public class CorpusFixesTest {
     private static byte[] Explore(int knowhowDatatype, params byte[] knowhow) {
         ByteWriter output = new ByteWriter().VlqU64(0).U8(0xa1).U32(0x8a120001L).VlqU32(2578).VlqU32(0).VlqU32(0);
         output.U8(0xa3).VlqU32(Replies.BLOCK_KNOWHOW_PROTECTED).U8(0).U8(knowhowDatatype).Bytes(knowhow);
-        output.U8(0xa3).VlqU32(BlockProperties.BLOCK_BLOCK_LANGUAGE).U8(0).U8(DataType.UINT).Bytes(0, 4);
+        output.U8(0xa3).VlqU32(BlockPropertiesReply.BLOCK_BLOCK_LANGUAGE).U8(0).U8(DataType.UINT).Bytes(0, 4);
         output.U8(0xa3).VlqU32(Replies.BLOCK_UNLINKED).U8(0).U8(DataType.BOOL).Bytes(1);
         return output.U8(0xa2).ToByteArray();
     }
 
     [Fact]
     public void ProgramObjectsReadLanguageKnowhowAndUnlinked() {
-        Client.ProgramObject unprotected = Replies.ProgramObjects(Explore(DataType.WORD, (byte) 0, (byte) 0)).Get(0);
+        ProgramObjectEntry unprotected = Replies.ProgramObjects(Explore(DataType.WORD, (byte) 0, (byte) 0)).Get(0);
         Assert.False(unprotected.KnowhowProtected);
         Assert.Equal(4L, unprotected.LanguageCode);
         Assert.Equal("SCL", unprotected.Language);

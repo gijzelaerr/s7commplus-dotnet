@@ -1,7 +1,7 @@
 namespace S7CommPlus;
 
 /// <summary>Why a decoder refused its input.</summary>
-public enum DecodeError
+internal enum DecodeError
 {
     /// <summary>The input ends inside the value.</summary>
     Truncated,
@@ -16,7 +16,7 @@ public enum DecodeError
 }
 
 /// <summary>A decoder refused its input.</summary>
-public sealed class DecodeException : Exception
+internal sealed class DecodeException : Exception
 {
     /// <summary>A refusal whose message is the reason's name.</summary>
     public DecodeException(DecodeError reason) : base(Name(reason)) => Reason = reason;

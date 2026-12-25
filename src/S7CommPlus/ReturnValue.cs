@@ -8,7 +8,7 @@ namespace S7CommPlus;
 /// failure flag, bits 46..40 the generic category, bits 39..32 the source subsystem (0 = OMS), and
 /// the code: the signed low 16 bits for source 0, the signed low 32 bits otherwise.
 /// </summary>
-public sealed record ReturnValue(long Raw, bool Failed, int Generic, int Source, long Code) {
+internal sealed record ReturnValue(long Raw, bool Failed, int Generic, int Source, long Code) {
     public const int OK = 0;
     public const int SESSION_PRE_LEGITIMIZED = 17;
     public const int SERVICE_EXECUTED_WITH_PARTIAL_ERROR = 19;

@@ -24,7 +24,7 @@ S7COMMPLUS_PYTHON=python S7COMMPLUS_REQUIRE_EMULATOR=1 dotnet test S7CommPlus.sl
 Without `S7COMMPLUS_REQUIRE_EMULATOR` those tests are skipped when Python or the package is
 missing. Several tests compare this client's output with the Python client's output for the same
 emulator session (`integration/*.py`). SessionKey sessions use a fixed key2 that only the
-emulator knows (`Connection.Options.SessionKeyKey2ForTesting`), because the emulator cannot open
+emulator knows (`S7CommPlusClientOptions.SessionKeyKey2ForTesting`, which is internal), because the emulator cannot open
 the client's blob.
 
 ### Known-answer vectors
@@ -65,10 +65,11 @@ from the library, which stays as lenient as the Python client.
 
 ## Code layout
 
-- `Client`: the public operations
-- `Connection`, `IsoTcpTransport`, `PlainLink`, `TlsLink`, `SecureLink`: the session, TPKT/COTP,
+- `S7CommPlusClient`: the public operations, in one file per subject; `DataModel` and `Tag`: what they take and return
+- `SubscriptionRouter`: sorts the notifications that arrive into a queue per subscription, without I/O
+- `Connection`, `IsoTcpTransport`, `PlainLink`, `TlsLink`: the session, TPKT/COTP,
   TLS inside COTP (BouncyCastle, which exports the OMS secret), and V3 integrity
-- `Vlq`, `PValue`, `ObjectTree`, `TypeInfo`, `Notification`, `AlarmNotification`, ...: wire
+- `Vlq`, `PValue`, `ObjectTree`, `TypeInfo`, `Notification`, `RawAlarmNotification`, ...: wire
   codecs over the bounded `ByteReader`, which never reads past its end
 - `V1SessionKey`: the V1 SessionKey handshake, ported from s7commplus (HarpoS7-derived)
 - `Internal`: helpers with the semantics of the Java port this code was translated from

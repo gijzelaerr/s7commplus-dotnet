@@ -1,9 +1,7 @@
 # Usage guide
 
-All operations live on `S7CommPlus.Client`. A client holds one session; dispose it (or call
-`Close()`) when you are done. Methods throw an `S7CommPlusException` (an `IOException`), or one of
-its nested subclasses, when the connection or the PLC fails, and `ArgumentException` for a value
-the PLC type cannot hold.
+All operations are async methods of `S7CommPlusClient`. A client holds one session, and any number of tasks may use it at
+the same time: the PLC gets one request after the other. Dispose the client when you are done with it.
 
 > Test only against an isolated, non-safety-critical controller. On real PLCs it
 > has been tested with reads only.
@@ -11,9 +9,9 @@ the PLC type cannot hold.
 ## Connecting
 
 ```csharp
-using Client client = new Client();
-client.Connect("192.168.1.10", 102);
-Console.WriteLine(client.DeviceInfo()); // order number, firmware, module name
+await using var client = new S7CommPlusClient("192.168.1.10");
+await client.ConnectAsync();
+Console.WriteLine(client.DeviceInfo); // order number, firmware, module name
 ```
 
 The client picks the session type from what the PLC offers:
@@ -21,105 +19,141 @@ The client picks the session type from what the PLC offers:
 | PLC firmware | Session |
 | --- | --- |
 | S7-1200 before V4.3, S7-1500 before V2.9 | V1 with the SessionKey handshake (frames sealed with HMAC-SHA256) |
-| S7-1200 from V4.3, S7-1500 from V2.9 | TLS 1.3 (V2/V3), when you pass `TlsOptions` |
+| S7-1200 from V4.3, S7-1500 from V2.9 | TLS 1.3 (V2/V3), when you set `Tls` |
 
-`Connection.Options` sets timeouts and TLS:
+`S7CommPlusClientOptions` sets everything else:
 
 ```csharp
-Connection.Options options = new Connection.Options()
-    .Timeout(5000)          // connect and session setup, milliseconds
-    .RequestTimeout(10000)  // each request afterwards
-    .ExploreTimeout(30000); // browsing, which large programs answer slowly
-client.Connect("192.168.1.10", 102, options);
+var options = new S7CommPlusClientOptions {
+    ConnectTimeout = TimeSpan.FromSeconds(5),
+    RequestTimeout = TimeSpan.FromSeconds(10),
+    BrowseTimeout = TimeSpan.FromSeconds(30), // for large programs, which the PLC describes slowly
+    ConnectionType = ConnectionType.Hmi,
+};
+await using var client = new S7CommPlusClient("192.168.1.10", options);
 ```
-
-`client.ConnectionType(ConnectionType.PG)` connects as a programming device instead of an HMI.
 
 ### TLS
 
-TLS runs inside the COTP data frames, so it is BouncyCastle's TLS 1.3 client rather than
-`SslStream`, which cannot export the RFC 8446 keying material the password legitimation needs.
-
 ```csharp
-TlsOptions tls = new TlsOptions().CaCertificates("plc-ca.pem");
-client.Connect("192.168.1.10", 102, new Connection.Options().Tls(tls));
+var options = new S7CommPlusClientOptions {
+    Tls = new TlsOptions { CaCertificateFile = "plc-ca.pem" },
+};
 ```
 
-The certificate must chain to that CA and name the host or IP address given to `Connect`.
+The certificate must chain to that CA and name the host or IP address you connect to. A PLC with a self-signed certificate
+is checked by its fingerprint instead:
 
-Without a CA or a pinned fingerprint the PLC's certificate is not verified, as in s7commplus
-(PLCs present self-signed certificates). Pin it instead with
-`new TlsOptions().PinnedFingerprint(hex)` (the SHA-256 of the certificate);
-`client.PeerCertificateFingerprint()` returns the fingerprint of the certificate the PLC presented
-on a first, trusted connection. `TlsOptions.ClientCertificate(certPem, keyPem)` adds a client
-certificate.
+```csharp
+Tls = new TlsOptions { CertificateFingerprint = "3A5F..." } // SHA-256, in hexadecimal
+```
+
+To learn the fingerprint, connect once over a network you trust with `AllowUntrustedCertificate = true` and read
+`client.CertificateFingerprint`. The client refuses `TlsOptions` that set none of the three. `ClientCertificateFile` and
+`ClientKeyFile` add a client certificate.
+
+TLS runs inside the COTP data frames, so it is BouncyCastle's TLS 1.3 client rather than `SslStream`, which cannot export
+the RFC 8446 keying material the password legitimation needs.
 
 ### Passwords
 
 ```csharp
-client.Connect("192.168.1.10", 102, options, "secret", "");         // access-level password
-client.Connect("192.168.1.10", 102, options, "secret", "operator"); // user management (UMAC), TLS only
-client.Authenticate("secret", "");                                  // later, on a TLS session
+new S7CommPlusClientOptions { Password = "secret" };                          // access-level password
+new S7CommPlusClientOptions { Password = "secret", Username = "operator", Tls = tls }; // user management (UMAC), TLS only
+await client.AuthenticateAsync("secret");                                     // later, on a TLS session
 ```
 
-On a V1 session the password goes with the SessionKey legitimation; on TLS the client picks the
-legacy or the newer legitimation from the PLC's firmware.
+On a V1 session the password goes with the SessionKey legitimation; on TLS the client picks the legacy or the newer
+legitimation from the PLC's firmware. A PLC that refuses the password raises `S7CommPlusAuthenticationException`.
+
+## Cancellation and errors
+
+Every method takes a `CancellationToken`. Canceling a call that waits its turn does nothing to the session; canceling one
+while the PLC has its request, or letting it time out, closes the session, because the reply would arrive later. A wait
+for a notification can be canceled freely.
+
+| Exception | When |
+| --- | --- |
+| `S7CommPlusException` | The base of all below: the connection or the PLC failed |
+| `S7CommPlusConnectionLostException` | The connection is gone; connect again |
+| `S7CommPlusTimeoutException` | The PLC did not answer, or no notification came, in time |
+| `S7CommPlusAuthenticationException` | The PLC refused the password |
+| `S7CommPlusReturnValueException` | The PLC refused a request; `ReturnValue` is its code |
+| `S7CommPlusWriteException` | The PLC refused items of a write; `Errors` lists them, the others were written |
+| `S7CommPlusWriteInterruptedException` | A write that took several requests failed after the first |
+| `S7CommPlusUnknownTagException` | The program has no tag of that name |
+
+A bad argument raises an `ArgumentException`, and a call before `ConnectAsync` an `InvalidOperationException`.
 
 ## Data blocks and areas
 
 ```csharp
-byte[] bytes = client.DbRead(1, 0, 16);
-client.DbWrite(1, 4, new byte[] {0, 42});
+byte[] bytes = await client.ReadDbAsync(1, 0, 16);
+await client.WriteDbAsync(1, 4, [0, 42]);
 
-List<byte[]> many = client.DbReadMulti(new List<Client.DbRange> {
-    new Client.DbRange(1, 0, 4),
-    new Client.DbRange(2, 10, 2),
-});
+IReadOnlyList<byte[]?> many = await client.ReadDbAsync([
+    new DbRange(1, 0, 4),
+    new DbRange(2, 10, 2),
+]); // null for a range the PLC could not read
 
-byte[] markers = client.ReadArea(Protocol.Ids.NATIVE_THE_M_AREA_RID, 0, 8);
+byte[] markers = await client.ReadAreaAsync(PlcArea.Markers, 0, 8);
 ```
 
-Multi-item requests are split to fit the PLC's limits: `MaxItemsPerRequest()` (50) items and
-`MaxRequestBytes()` (900) bytes per request by default.
+This works for data blocks with standard access; the others are read by tag name.
+
+Batches are split to fit the PLC's limits: `MaxItemsPerRequest` (50) items and `MaxRequestBytes` (900) bytes per request by
+default. A batch that is split is not atomic.
 
 ## Tags and typed values
 
-`Browse()` lists the tags of the data blocks (with optimized access too) and of the I, Q and M
-areas, with their types and addresses:
+`BrowseAsync` lists the tags of the data blocks (with optimized access too) and of the inputs, outputs, markers, counters
+and timers, with their types and addresses:
 
 ```csharp
-foreach (Tag tag in client.Browse()) {
+foreach (Tag tag in await client.BrowseAsync()) {
     Console.WriteLine(tag.Name + " " + tag.DataType);
 }
 ```
 
-Read and write by name, as raw bytes or as .NET values:
+Read and write by name, as .NET values or as raw bytes:
 
 ```csharp
-object speed = client.ReadValue("Motor.Speed");   // long, float, double, bool, string, DateTime...
-client.WriteValue("Motor.Setpoint", 1500);
-var recipe = (Dictionary<string, object>) client.ReadValue("Recipe"); // structs as dictionaries
-List<object> values = client.ReadValues(new List<string> {"Motor.Speed", "Motor.Running"});
+object speed = await client.ReadValueAsync("Motor.Speed"); // long, float, double, bool, string, DateTime...
+await client.WriteValueAsync("Motor.Setpoint", 1500);
+var recipe = (Dictionary<string, object>) await client.ReadValueAsync("Recipe"); // structures as dictionaries
+IReadOnlyList<object> values = await client.ReadValuesAsync(["Motor.Speed", "Motor.Running"]);
 
-byte[] raw = client.ReadTag("Motor.Speed");
+byte[] raw = await client.ReadTagAsync("Motor.Speed");
 ```
 
-BOOL maps to `bool`; integers to `long` (`ulong` for LWORD and ULINT); REAL to `float` and LREAL
-to `double`; strings to `string`; DATE to `DateOnly`; TIME, LTIME and S5TIME to `TimeSpan`;
-TIME_OF_DAY and LTOD to `TimeOnly`; DATE_AND_TIME, LDT and DTL to `DateTime`; structs to
-`Dictionary<string, object>` and arrays to `List<object>`. The .NET time types count in 100 ns
-ticks, so nanoseconds are rounded down to whole ticks. The `Values` documentation lists every type.
+| PLC type | .NET type |
+| --- | --- |
+| BOOL | `bool` |
+| Integers, BYTE, WORD, DWORD | `long` |
+| LWORD, ULINT | `ulong` |
+| REAL, LREAL | `float`, `double` |
+| CHAR, WCHAR, STRING, WSTRING | `string` |
+| DATE | `DateOnly` |
+| TIME, LTIME, S5TIME | `TimeSpan` |
+| TIME_OF_DAY, LTOD | `TimeOnly` |
+| DATE_AND_TIME, LDT, DTL | `DateTime` |
+| Structure, UDT | `Dictionary<string, object>` |
+| Array | `List<object>` |
 
-After a download to the PLC, `RefreshCachesIfProgramChanged()` rebrowses; `AutoRefreshTags(true)`
-does so automatically when a name is unknown or a read fails.
+The .NET time types count in 100 ns ticks, so nanoseconds are rounded down to whole ticks.
+
+The client remembers the addresses that a browse found. After a download to the PLC they may belong to other tags, so call
+`RefreshTagsIfProgramChangedAsync` before writing by name. With the option `AutoRefreshTags` the client does that by itself
+when a name is unknown or a read fails, but not for a write.
 
 ### Program information
 
 ```csharp
-List<Client.ProgramObject> dbs = client.ListDatablocks();
-BlockProperties props = client.BlockProperties("Motor");   // sizes, times, title, comment
-Comments comments = client.GetComments();
-string? text = comments.Find("Motor.Speed", "en-US");      // TIA Portal comments, per language
+IReadOnlyList<ProgramObject> dbs = await client.GetDataBlocksAsync();
+BlockProperties props = await client.GetBlockPropertiesAsync("Motor"); // sizes, times, title, comment
+BlockProperties main = await client.GetBlockPropertiesAsync(1, BlockType.OrganizationBlock);
+Comments comments = await client.GetCommentsAsync();
+string? text = comments.Find("Motor.Speed", "en-US"); // TIA Portal comments, per language
 ```
 
 Comments and block interface descriptions arrive zlib-compressed against Siemens preset
@@ -130,54 +164,66 @@ are not in the `S7CommPlus` package. Add them as a second package:
 dotnet add package S7CommPlus.ZlibDictionaries
 ```
 
-or load them from a folder with `Blobs.LoadDictionaries("zlib_dicts")`. Without them,
-`GetComments()` returns no comments and logs a warning once.
+or load them from a folder with `S7CommPlusClient.LoadZlibDictionaries("zlib_dicts")`. Without them,
+`GetCommentsAsync` returns no comments and logs a warning once.
 
 ## Subscriptions
 
 ```csharp
-long id = client.SubscribeTags(new List<string> {"Motor.Speed", "Motor.Running"});
-Subscriptions.Notification n = client.ReceiveSubscriptionNotification(id, 5000);
-byte[] speed = n.Values[1L]; // values are keyed by item position, from 1
-client.DeleteSubscription(id);
+uint id = await client.SubscribeAsync(["Motor.Speed", "Motor.Running"],
+        new SubscriptionOptions { CycleTime = TimeSpan.FromMilliseconds(250) });
+await foreach (SubscriptionNotification n in client.ReadNotificationsAsync(id, stoppingToken)) {
+    if (n.Values.TryGetValue(1, out byte[]? speed)) { // keyed by position, from 1; only what changed
+        Console.WriteLine(Convert.ToHexString(speed));
+    }
+}
+await client.UnsubscribeAsync(id);
 ```
 
-When nothing comes in time it raises `S7CommPlusException.TimeoutException` and the session stays
-open. Other threads can use the client during the wait.
+`ReceiveNotificationAsync(id, timeout)` waits for one notification. When none comes in time it raises
+`S7CommPlusTimeoutException`, and the session stays open. Other tasks can use the client during a wait.
 
-`AddSubscriptionCallback(id, callback)` delivers notifications to a callback instead.
-`CreateSubscriptions(items)` spreads many items over several subscriptions.
+The client keeps up to `QueueSize` unread notifications for a subscription and then drops the oldest;
+`GetSubscriptionDiagnostics(id)` counts those. One subscription holds about 40 variables;
+`SubscribeManyAsync` spreads more over several.
+
+Someone has to read: the client asks the PLC for more notifications as they come in, so without a reader the PLC stops
+sending after `CreditLimit` notifications.
 
 ## Alarms
 
 ```csharp
-List<Alarms.Alarm> active = client.ReadAlarms(new[] {1033L}); // texts in en-US
-long alarmSub = client.CreateAlarmSubscription();
-Alarms.Notification alarm = client.ReceiveAlarmNotification(new[] {1033L}, 5000);
+IReadOnlyList<Alarm> active = await client.GetAlarmsAsync([1033]); // texts in en-US
+await client.SubscribeAlarmsAsync();
+await foreach (AlarmNotification n in client.ReadAlarmNotificationsAsync(stoppingToken)) {
+    foreach (Alarm alarm in n.Alarms) {
+        Console.WriteLine($"{alarm.Timestamp} {alarm.State} {alarm.Texts.Values.FirstOrDefault()?.Text}");
+    }
+}
 ```
 
 ## CPU
 
 ```csharp
-string state = client.GetCpuState();                      // "RUN", "STOP", ...
-PlcInfo.Identification id = client.ReadIdentification(); // I&M data, module name
-DateTimeOffset now = client.GetPlcTime();
-client.SetPlcTime(DateTimeOffset.UtcNow);
-client.SetPlcOperatingState(PlcInfo.STOP, 5000);          // and PlcInfo.RUN
+CpuState state = await client.GetCpuStateAsync();
+CpuIdentification id = await client.GetIdentificationAsync(); // I&M data, module name
+DateTimeOffset now = await client.GetClockAsync();
+await client.SetClockAsync(DateTimeOffset.UtcNow);
+await client.StopCpuAsync(waitFor: TimeSpan.FromSeconds(5)); // and StartCpuAsync
 ```
 
 ## Reconnecting
 
-`Reconnect()` opens a new session with the parameters and password of the last `Connect` (or
-`Authenticate`), and
-`Resubscribe()` recreates the subscriptions the old session lost. With `AutoReconnect(true)` a
-read that finds the connection lost reconnects and runs once more. Writes are never retried.
+`ReconnectAsync` opens a new session with the password that was last accepted, and `ResubscribeAsync` makes the data
+subscriptions of the old session again, with new ids. Alarm subscriptions must be made again.
+
+With the option `AutoReconnect`, a read that finds the connection lost connects again and runs once more, unless
+subscriptions depend on the session. A write is never repeated, as the lost one may have reached the PLC.
 
 ## Session information
 
-After connecting: `SessionId()`, `ProtocolVersion()`, `TlsActive()`, `SecuredSession()`,
-`ServerSessionRoles`, `SessionOmsVersion()`, `DeviceInfo()`, `ProtectionLevel()` and
-`SessionKeyFingerprint()`.
+After connecting: `SessionId`, `ProtocolVersion`, `IsTlsActive`, `IsSecuredSession`, `SessionRoles`, `OmsVersion`,
+`DeviceInfo`, `ProtectionLevel`, `CertificateFingerprint` and `SessionKeyFingerprint`.
 
 ## Logging
 

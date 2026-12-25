@@ -17,7 +17,7 @@ namespace S7CommPlus;
 ///   <c>AB</c>, <c>AC</c>: vartype and varname lists;
 ///   inside a struct, a key and a value, or <c>0x00</c> to close it.
 /// </summary>
-public interface Item {
+internal interface Item {
     byte[] Encode();
 
     /// <summary>Whether the item belongs inside a struct.</summary>
