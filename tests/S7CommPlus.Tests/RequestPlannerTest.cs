@@ -12,6 +12,15 @@ namespace S7CommPlus;
 /// and payload builders make for DB reads and writes, symbolic reads and subscription groups.
 /// </summary>
 public class RequestPlannerTest {
+    [Fact]
+    public void RefusesAValueOfAnotherSizeThanAskedFor() {
+        S7CommPlusClient.CheckSize(new byte[4], 4);
+        S7CommPlusClient.CheckSize(null, 4); // the PLC could not read it
+        foreach (int length in new[] {0, 3, 5}) {
+            Assert.Throws<S7CommPlusException>(() => S7CommPlusClient.CheckSize(new byte[4], length));
+        }
+    }
+
     private sealed record Range(int Db, long Start, int Size) {}
 
     private static List<Range> Ranges(string spec) {
