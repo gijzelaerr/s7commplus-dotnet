@@ -849,7 +849,7 @@ internal sealed class Connection {
     private async Task<byte[]?> ReadMessageAsync(bool unsolicited, CancellationToken cancellationToken) {
         FrameReader.FragmentCheck? check = null;
         if (sessionKey != null) {
-            FragmentHmac verifier = new FragmentHmac(sessionKey);
+            FragmentHmac verifier = new FragmentHmac(sessionKey, keyFamily);
             check = (version, fragment) => {
                 if (version != Protocol.V3) {
                     throw new S7CommPlusIntegrityException(

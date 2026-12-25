@@ -6,8 +6,8 @@ namespace S7CommPlus.V1SessionKey;
 /// <summary>
 /// Checks the HMACs of a V3 reply split over several fragments (s7commplus <c>_fragment_hmac.py</c>).
 /// The first fragment carries the standard HMAC-SHA256 under the session key. Later ones use, fixed
-/// for the whole reply, one of: their own HMAC (independent), the state-resume chain of real
-/// S7-1500 firmware (the HMAC's inner and outer SHA-256 continued over each fragment), or PLCSIM's
+/// for the whole reply, one of: their own HMAC (independent, accepted from an S7-1200 only),
+/// the state-resume chain of real firmware (the HMAC's inner and outer SHA-256 continued over each fragment), or PLCSIM's
 /// feed-forward chain (HMAC over the previous tag and the data).
 /// </summary>
 internal sealed class FragmentHmac {
@@ -31,12 +31,15 @@ internal sealed class FragmentHmac {
     private long outerCount = 64;
     private byte[] last = new byte[0];
     private Mode mode = Mode.UNKNOWN;
+    private readonly bool acceptIndependent;
 
-    public FragmentHmac(byte[] sessionKey) {
+    /// <summary>Checks one reply of a PLC of the given key family.</summary>
+    public FragmentHmac(byte[] sessionKey, KeyFamily family) {
         if (sessionKey.Length < 24) {
             throw new ArgumentException("A V3 SessionKey must contain at least 24 bytes");
         }
         key = J.CopyOf(sessionKey, 24);
+        acceptIndependent = family == KeyFamily.S7_1200;
     }
 
     /// <summary>SHA-256 continued from a digest state over data, padded for a total of <c>total</c> bytes.</summary>
@@ -139,7 +142,7 @@ internal sealed class FragmentHmac {
         byte[] nextOuter = ContinueSha256(outer, nextInner, nextOuterCount);
         if (mode == Mode.LEGACY) {
             Check(received, nextOuter);
-        } else if (System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(received, Bytes.HmacSha256(key, data))) {
+        } else if (acceptIndependent && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(received, Bytes.HmacSha256(key, data))) {
             mode = Mode.INDEPENDENT;
             last = received;
             return data;
