@@ -1,9 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-25)
 
 **This release changes the whole public API.** The protocol code is the same; every program that uses the library needs
-changes, which the tables below list.
+changes, which the table below lists.
 
 - Every operation is an async method with a `CancellationToken`, and notifications come as an `IAsyncEnumerable`. There are
   no blocking methods and no callbacks any more.
@@ -23,7 +23,7 @@ changes, which the tables below list.
 
 Upgrade notes, where `client` is the client:
 
-| 0.2.0 | Now |
+| 0.2.0 | 0.3.0 |
 | --- | --- |
 | `new Client()`, `Connect(host, port, options, password, username)` | `new S7CommPlusClient(host, options)`, `ConnectAsync()` |
 | `Connection.Options`: `Timeout`, `RequestTimeout`, `ExploreTimeout`, `Tls` | `S7CommPlusClientOptions`: `ConnectTimeout`, `RequestTimeout`, `BrowseTimeout`, `Tls`, and `Port`, `Password`, `Username` |

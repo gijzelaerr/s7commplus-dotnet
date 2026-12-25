@@ -117,7 +117,8 @@ public sealed partial class S7CommPlusClient {
     /// <summary>
     /// The comments typed in TIA Portal for the tags of the data blocks and process areas, by the names that
     /// <see cref="BrowseAsync"/> returns. The limits stop a program whose types nest without end. Experimental: verified on
-    /// TLS sessions only.
+    /// TLS sessions only. Without the dictionaries of the package S7CommPlus.ZlibDictionaries or
+    /// <see cref="LoadZlibDictionaries"/> there are no comments, and the log has a warning.
     /// </summary>
     /// <param name="maxComments">The most comments to return.</param>
     /// <param name="maxDepth">How deep types may nest.</param>
