@@ -9,7 +9,7 @@ namespace S7CommPlus;
 /// <c>ok RESULT CONSUMED</c> or <c>err</c> out, as <c>DecodeMain.lean</c> answers. Kinds this
 /// library does not decode yet answer <c>err</c>.
 /// </summary>
-public static class DecodeOracle {
+internal static class DecodeOracle {
 
     internal static string Answer(string line) {
         string trimmed = line.JReplaceAll("[\r ]+$", "");
@@ -80,7 +80,7 @@ public static class DecodeOracle {
                 }
                 case "alarm": {
                     ByteReader input = new ByteReader(data);
-                    AlarmNotification n = AlarmNotification.Decode(input);
+                    RawAlarmNotification n = RawAlarmNotification.Decode(input);
                     if (!input.AtEnd()) {
                         return "err";
                     }
@@ -129,7 +129,7 @@ public static class DecodeOracle {
 
     private static readonly long[] ALARM_FIELDS = {2670, 2671, 2672, 4079, 7917};
 
-    internal static string AlarmText(AlarmNotification n) {
+    internal static string AlarmText(RawAlarmNotification n) {
         StringJoiner views = new StringJoiner(",");
         foreach (List<Item> obj in n.AlarmObjects()) {
             List<Item> attributes = ObjectTree.TopAttributes(obj);
@@ -157,7 +157,7 @@ public static class DecodeOracle {
             }
             views.Add(view.ToString());
         }
-        AlarmNotification.Section s = n.Alarms;
+        RawAlarmNotification.Section s = n.Alarms;
         Notification h = n.Head;
         return n.SubscriptionId + ":" + h.CreditTick + ":" + h.SequenceNumber + ":"
                 + (h.HasTimestamp() ? J.ToUnsignedString(h.Timestamp) : "-") + ":" + h.ChangeCounter + ":"

@@ -9,7 +9,7 @@ namespace S7CommPlus;
 /// objects from its reply and from alarm notifications, ported from s7commplus <c>alarm.py</c>
 /// (whose subscription request matches an S7-1500 reference trace).
 /// </summary>
-public static class Alarms {
+internal static class Alarms {
 
     internal const long SUBSCRIPTION_RELATION_ID = 0x7fffc001L;
     internal const long REFERENCE_RELATION_ID = 0x51010001L;
@@ -55,7 +55,7 @@ public static class Alarms {
     /// Whether an alarm subscription may carry the domain filter and the text attributes: an
     /// S7-1200 refuses them with INVALID_AID (a CPU 1214C FW V4.2, s7commplus #173).
     /// </summary>
-    internal static bool TextsAndDomainFilter(bool s71200Key, string device) {
+    internal static bool TextsAndDomainFilter(bool s71200Key, string? device) {
         if (s71200Key) {
             return false;
         }
@@ -72,7 +72,7 @@ public static class Alarms {
     }
 
     /// <summary>The alarm-subscription CreateObject (s7commplus <c>build_alarm_subscription_request</c>).</summary>
-    public static byte[] SubscriptionRequest(long containerId, IEnumerable<long> languageIds, IEnumerable<int> domains,
+    public static byte[] SubscriptionRequest(long containerId, IEnumerable<long>? languageIds, IEnumerable<int>? domains,
             int creditLimit, bool textsAndDomainFilter) {
         if (creditLimit < -1 || creditLimit > 255) {
             throw new ArgumentException("credit limit must be -1 (unlimited) or between 0 and 255");
@@ -548,7 +548,7 @@ public static class Alarms {
                 Texts(attrs.Get(ALARM_DAI_TEXTS), languages, associated));
     }
 
-    private static List<Alarm> ToAlarms(List<Obj> objects, IEnumerable<long> languageIds) {
+    private static List<Alarm> ToAlarms(List<Obj> objects, IEnumerable<long>? languageIds) {
         HashSet<long> languages = languageIds == null ? null : J.SetCopyOf(languageIds);
         List<Alarm> result = new();
         foreach (Obj obj in objects) {
@@ -560,7 +560,7 @@ public static class Alarms {
     }
 
     /// <summary>The alarms of an alarm EXPLORE reply, with texts in <c>languageIds</c> (all when null).</summary>
-    public static List<Alarm> ParseExplore(byte[] reply, IEnumerable<long> languageIds) {
+    public static List<Alarm> ParseExplore(byte[] reply, IEnumerable<long>? languageIds) {
         int offset = Replies.CheckReturnValue(reply, "Alarm browse");
         try {
             Cursor input = new Cursor(reply, offset);
@@ -572,13 +572,13 @@ public static class Alarms {
                 input.Vlq(); // the IntegrityId of V2+ replies
             }
             return ToAlarms(Objects(input), languageIds);
-        } catch (Exception e) when (e is not IOException) {
+        } catch (Exception e) when (e is not S7CommPlusException) {
             throw new S7CommPlusException("Alarm browse response is truncated or malformed: " + e.Message, e);
         }
     }
 
     /// <summary>An alarm notification (from its opcode on).</summary>
-    public static Notification ParseNotification(byte[] data, IEnumerable<long> languageIds) {
+    public static Notification ParseNotification(byte[] data, IEnumerable<long>? languageIds) {
         try {
             Cursor input = new Cursor(data, 0);
             if (input.U8() != Protocol.OPCODE_NOTIFICATION) {
@@ -615,7 +615,7 @@ public static class Alarms {
                 }
             }
             return new Notification(subscriptionId, creditTick, sequence, changeCounter, timestamp, J.ListCopyOf(alarms));
-        } catch (Exception e) when (e is not IOException) {
+        } catch (Exception e) when (e is not S7CommPlusException) {
             throw new S7CommPlusException("Alarm notification is truncated or malformed: " + e.Message, e);
         }
     }

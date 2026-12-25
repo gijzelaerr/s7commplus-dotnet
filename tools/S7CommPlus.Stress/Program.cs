@@ -24,7 +24,7 @@ long slowest = 0;
 var recovered = false;
 var unexpected = new List<string>();
 byte[] written = []; // what the last successful write left at start
-var client = new Client();
+var client = new S7CommPlusClient(args[0], SessionOptions());
 
 void Compare(byte[] got, ReadOnlySpan<byte> want)
 {
@@ -38,31 +38,31 @@ void Compare(byte[] got, ReadOnlySpan<byte> want)
     }
 }
 
-void WriteAndRead(Client c)
+async Task WriteAndReadAsync()
 {
     written = [];
     var data = new byte[1 + random.Next(Longest)];
     random.NextBytes(data);
     start = random.Next(DbSize - data.Length);
-    c.DbWrite(Db, start, data);
+    await client.WriteDbAsync(Db, start, data);
     written = data;
-    Compare(c.DbRead(Db, start, data.Length), data);
+    Compare(await client.ReadDbAsync(Db, start, data.Length), data);
 }
 
-void ReadItems(Client c)
+async Task ReadItemsAsync()
 {
     if (written.Length < 8)
     {
-        WriteAndRead(c);
+        await WriteAndReadAsync();
         return;
     }
-    var items = new List<Client.DbRange>();
+    var items = new List<DbRange>();
     for (var i = 0; i < 5; i++)
     {
         var size = 1 + random.Next(Math.Min(200, written.Length));
-        items.Add(new Client.DbRange(Db, start + random.Next(written.Length - size + 1), size));
+        items.Add(new DbRange(Db, start + random.Next(written.Length - size + 1), size));
     }
-    var got = c.DbReadMulti(items);
+    var got = await client.ReadDbAsync(items);
     if (got.Count != items.Count)
     {
         wrongSize++;
@@ -70,36 +70,38 @@ void ReadItems(Client c)
     }
     for (var i = 0; i < items.Count; i++)
     {
-        Compare(got[i], written.AsSpan((int)items[i].Start - start, items[i].Size));
+        Compare(got[i] ?? [], written.AsSpan(items[i].Start - start, items[i].Length));
     }
 }
 
-void Information(Client c)
+async Task InformationAsync()
 {
     switch (random.Next(3))
     {
         case 0:
-            c.GetCpuState();
+            await client.GetCpuStateAsync();
             break;
         case 1:
-            c.GetPlcTime();
+            await client.GetClockAsync();
             break;
         default:
-            c.ListDatablocks();
+            await client.GetDataBlocksAsync();
             break;
     }
 }
 
 // The options of the session STRESS_SESSION names: plain, sessionkey or tls:SHA256.
-Connection.Options SessionOptions()
+S7CommPlusClientOptions SessionOptions()
 {
-    var options = new Connection.Options().Timeout(2000).RequestTimeout(500).ExploreTimeout(500);
     var session = (Environment.GetEnvironmentVariable("STRESS_SESSION") ?? "plain").Split(':');
-    return session[0] switch
+    return new S7CommPlusClientOptions
     {
-        "tls" => options.Tls(new TlsOptions().PinnedFingerprint(session[1])),
-        "sessionkey" => options.SessionKeyKey2ForTesting([.. Enumerable.Range(100, 24).Select(i => (byte)i)]),
-        _ => options,
+        Port = port,
+        ConnectTimeout = TimeSpan.FromSeconds(2),
+        RequestTimeout = TimeSpan.FromSeconds(0.5),
+        BrowseTimeout = TimeSpan.FromSeconds(0.5),
+        Tls = session[0] == "tls" ? new TlsOptions { CertificateFingerprint = session[1] } : null,
+        SessionKeyKey2ForTesting = session[0] == "sessionkey" ? [.. Enumerable.Range(100, 24).Select(i => (byte)i)] : null,
     };
 }
 
@@ -109,29 +111,29 @@ while (clock.Elapsed < length)
     var began = clock.ElapsedMilliseconds;
     try
     {
-        if (!client.Connected())
+        if (!client.IsConnected)
         {
             connects++;
-            client.Connect(args[0], port, SessionOptions());
+            await client.ConnectAsync();
         }
         else
         {
             var choice = random.Next(500);
             if (choice == 0)
             {
-                client.Close();
+                await client.CloseAsync();
             }
             else if (choice < 250)
             {
-                WriteAndRead(client);
+                await WriteAndReadAsync();
             }
             else if (choice < 400)
             {
-                ReadItems(client);
+                await ReadItemsAsync();
             }
             else
             {
-                Information(client);
+                await InformationAsync();
             }
         }
         ok++;
@@ -142,15 +144,15 @@ while (clock.Elapsed < length)
         errors++;
         recovered = false;
         Console.Error.WriteLine($"{e.GetType().Name}: {e.Message}");
-        if (e is not IOException)
+        if (e is not S7CommPlusException)
         {
             unexpected.Add(e.ToString());
         }
-        Thread.Sleep(10);
+        await Task.Delay(10);
     }
     slowest = Math.Max(slowest, clock.ElapsedMilliseconds - began);
 }
-client.Close();
+await client.CloseAsync();
 Console.WriteLine(JsonSerializer.Serialize(new Dictionary<string, object>
 {
     ["ok"] = ok,

@@ -5,19 +5,17 @@ namespace S7CommPlus;
 
 
 /// <summary>
-/// The comments typed in TIA Portal, keyed by the variable names <c>Client.Browse()</c> returns
-/// (e.g. <c>"Motors.speed[1]"</c> or <c>"IArea.Start"</c>): a port of s7commplus
-/// <c>comments</c>. <c>Get(name)</c> is the text in the first language of
-/// <c>.LanguagesPresent()</c> that the comment has; <c>Find</c> also falls back from an array
-/// element to the array, and from a field of a struct-array element to that field in every element.
-///
-/// Two EXPLORE attributes carry the comments, compressed against preset dictionaries:
-/// <c>LineComm</c> keys a block's comments by a colon-joined path of interface ids, which the block
-/// interface turns into member names; a process area answers with <c>IntfDescTag</c> and
-/// <c>TagLineComm</c>, keyed by the tag's LID. A member typed with a UDT or an FB takes that block's
-/// comments, and an instance DB or a DB of a UDT those of its FB or UDT. Verified by s7commplus on
-/// S7-1200 and S7-1500 TLS sessions only.
+/// The comments typed in TIA Portal for the variables of the PLC program, by the names
+/// <see cref="S7CommPlusClient.BrowseAsync"/> returns, such as <c>Motors.speed[1]</c> or <c>IArea.Start</c>.
 /// </summary>
+/// <remarks>
+/// As a dictionary it holds the comments that were typed for a name itself, in the first of <see cref="Languages"/> each has;
+/// <see cref="Find"/> also looks at the array around an element.
+/// </remarks>
+// A port of s7commplus comments. Two EXPLORE attributes carry the comments, compressed against preset dictionaries: LineComm
+// keys a block's comments by a colon-joined path of interface ids, which the block interface turns into member names; a
+// process area answers with IntfDescTag and TagLineComm, keyed by the tag's LID. A member typed with a UDT or an FB takes that
+// block's comments, and an instance DB or a DB of a UDT those of its FB or UDT.
 public sealed class Comments : IReadOnlyDictionary<string, string> {
     private static readonly Logger LOG = Logger.GetLogger(typeof(Comments));
     private static readonly System.Text.RegularExpressions.Regex INDEX = new("\\[[^\\]]*\\]");
@@ -54,10 +52,10 @@ public sealed class Comments : IReadOnlyDictionary<string, string> {
         }
     }
 
-    /// <summary>Every language a comment has, in the order first seen; the first is the default.</summary>
-    public List<string> LanguagesPresent() {
-        return languagesPresent;
-    }
+    /// <summary>
+    /// The languages the comments are in, as tags such as <c>en-US</c>, in the order first seen; the first is the default.
+    /// </summary>
+    public IReadOnlyList<string> Languages => languagesPresent;
 
     /// <summary>The comment of each variable in the default language (the first that variable has).</summary>
     public string this[string name] => TryGetValue(name, out string? text) ? text : throw new KeyNotFoundException(name);
@@ -93,8 +91,8 @@ public sealed class Comments : IReadOnlyDictionary<string, string> {
 
     System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 
-    /// <summary>The text <c>Find</c> returns for each language; empty when there is none.</summary>
-    public Dictionary<string, string> Languages(string name) {
+    /// <summary>The comment <see cref="Find"/> gives, in each language it has; empty when there is none.</summary>
+    public IReadOnlyDictionary<string, string> GetTexts(string name) {
         Dictionary<string, string> merged = new();
         foreach (string candidate in Candidates(name)) {
             Dictionary<string, string> texts = entries.Get(candidate);
@@ -105,25 +103,22 @@ public sealed class Comments : IReadOnlyDictionary<string, string> {
         return merged;
     }
 
-    /// <summary><c>Find(name, language)</c> in the default language.</summary>
-    public string Find(string name) {
-        return Find(name, null);
-    }
-
     /// <summary>
     /// The comment of a variable, of the array it is an element of, or of its field in every
     /// element: <c>"DB.values[3]"</c> falls back to <c>"DB.values"</c> and
     /// <c>"DB.motors[1].speed"</c> to <c>"DB.motors.speed"</c>, the innermost indexes dropped
-    /// first and the fewest at a time. A structure's members do not inherit its comment.
+    /// first and the fewest at a time. A structure's members do not inherit its comment. Null when there is none.
     /// </summary>
-    public string Find(string name, string language) {
-        Dictionary<string, string> texts = Languages(name);
+    /// <param name="name">The name of the variable.</param>
+    /// <param name="language">The language, such as <c>en-US</c>; null for the first of <see cref="Languages"/> it has.</param>
+    public string? Find(string name, string? language = null) {
+        IReadOnlyDictionary<string, string> texts = GetTexts(name);
         if (language != null) {
-            return texts.Get(language);
+            return texts.GetValueOrDefault(language);
         }
         foreach (string present in languagesPresent) {
-            if (texts.ContainsKey(present)) {
-                return texts.Get(present);
+            if (texts.TryGetValue(present, out string? text)) {
+                return text;
             }
         }
         return null;
@@ -208,7 +203,7 @@ public sealed class Comments : IReadOnlyDictionary<string, string> {
     internal const long UDT_CLASS_RID = 3932;
 
     /// <summary>The attributes to explore with: each object's name, interface and comments.</summary>
-    public static readonly List<long> ATTRIBUTES = J.ListOf(Protocol.Ids.OBJECT_VARIABLE_TYPE_NAME,
+    internal static readonly List<long> ATTRIBUTES = J.ListOf(Protocol.Ids.OBJECT_VARIABLE_TYPE_NAME,
             DATA_INTERFACE_INTERFACE_DESCRIPTION, DATA_INTERFACE_LINE_COMMENTS);
 
     private static readonly HashSet<long> BLOCK_CLASS_IDS = J.SetOf(Protocol.Ids.DB_CLASS_RID, FB_CLASS_RID, UDT_CLASS_RID);
@@ -284,7 +279,7 @@ public sealed class Comments : IReadOnlyDictionary<string, string> {
     /// and resolves the comments onto variable names (s7commplus <c>CommentCollector</c>). One
     /// EXPLORE of the program with <c>Comments.ATTRIBUTES</c> holds every block and area.
     /// </summary>
-    public sealed class Collector {
+    internal sealed class Collector {
         private readonly HashSet<string> roots = new();
         private readonly Dictionary<string, BlockComments> blocks = new();
         private readonly Dictionary<long, BlockComments> areas = new();
@@ -364,7 +359,7 @@ public sealed class Comments : IReadOnlyDictionary<string, string> {
             if (offset < reply.Length) {
                 pending.AddAll(TypeInfoTree.ParseObjects(reply, offset));
             }
-        } catch (Exception e) when (e is not IOException) {
+        } catch (Exception e) when (e is not S7CommPlusException) {
             throw new S7CommPlusException("EXPLORE payload is truncated or malformed: " + e.Message, e);
         } catch (InsufficientExecutionStackException e) {
             throw new S7CommPlusException("EXPLORE payload nests too deep", e);

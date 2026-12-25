@@ -7,7 +7,7 @@ namespace S7CommPlus;
 
 /// <summary>
 /// .NET values for PLC tags, a port of s7commplus <c>values</c>: per-type conversion of a tag's
-/// raw bytes (what <c>Client.ReadTags</c> returns and <c>Client.WriteTags</c> sends) and the
+/// raw bytes (what <c>ReadTagsAsync</c> returns and <c>WriteTagsAsync</c> sends) and the
 /// assembly of structs and arrays from the browsed leaves.
 /// </summary>
 /// <remarks>
@@ -29,7 +29,7 @@ namespace S7CommPlus;
 /// microseconds). No PLC date or time type stores a time zone: a <see cref="DateTimeOffset"/> is refused.
 /// </para>
 /// </remarks>
-public static class Values
+internal static class Values
 {
     private static readonly DateOnly Epoch1990 = new(1990, 1, 1);
     private static readonly DateTime Epoch1970 = new(1970, 1, 1, 0, 0, 0, DateTimeKind.Unspecified);

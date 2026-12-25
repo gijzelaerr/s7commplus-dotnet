@@ -11,7 +11,7 @@ namespace S7CommPlus;
 /// tags. Unlike <c>TypeInfo</c>, the corpus codec, the vartype and varname lists here read
 /// elements until each block is consumed, as s7commplus does.
 /// </summary>
-public static class TypeInfoTree {
+internal static class TypeInfoTree {
 
     internal const int START_OF_OBJECT = 0xa1;
     internal const int TERMINATING_OBJECT = 0xa2;
@@ -376,7 +376,7 @@ public static class TypeInfoTree {
                 return null;
             }
             offset = returnValue.Consumed;
-        } catch (Exception e) when (e is not IOException) {
+        } catch (Exception e) when (e is not S7CommPlusException) {
             return null;
         }
         for (int candidate = 0; candidate < 8; candidate++) {
@@ -635,8 +635,8 @@ public static class TypeInfoTree {
         }
     }
 
-    private static List<Tag.Dimension> ArrayDimensions(VartypeElement vte) {
-        List<Tag.Dimension> dims = new();
+    private static List<ArrayDimension> ArrayDimensions(VartypeElement vte) {
+        List<ArrayDimension> dims = new();
         if (vte == null) {
             return dims;
         }
@@ -644,11 +644,11 @@ public static class TypeInfoTree {
         if (oi.multiDim) {
             for (int i = 0; i < 6; i++) {
                 if (oi.mdimElementCount[i] > 0) {
-                    dims.Add(new Tag.Dimension(oi.mdimLowerBounds[i], oi.mdimElementCount[i]));
+                    dims.Add(new ArrayDimension(oi.mdimLowerBounds[i], oi.mdimElementCount[i]));
                 }
             }
         } else if (oi.oneDim) {
-            dims.Add(new Tag.Dimension(oi.arrayLowerBound, oi.arrayElementCount));
+            dims.Add(new ArrayDimension(oi.arrayLowerBound, oi.arrayElementCount));
         }
         return dims;
     }
@@ -664,9 +664,9 @@ public static class TypeInfoTree {
         return result;
     }
 
-    private sealed record Frame(Node Node, string Names, string AccessIds, long Opt, long Nonopt, List<Tag.Dimension> Dims) {}
+    private sealed record Frame(Node Node, string Names, string AccessIds, long Opt, long Nonopt, List<ArrayDimension> Dims) {}
 
-    private static void Walk(Node start, string names0, string ids0, long opt0, long nonopt0, List<Tag.Dimension> dims0,
+    private static void Walk(Node start, string names0, string ids0, long opt0, long nonopt0, List<ArrayDimension> dims0,
             List<Tag> result) {
         // Iterative depth-first walk in child order, so a deep tree cannot overflow the stack.
         LinkedList<Frame> stack = new();
@@ -695,7 +695,7 @@ public static class TypeInfoTree {
                     ids = f.AccessIds + "." + hex;
                     break;
             }
-            List<Tag.Dimension> dims = f.Dims;
+            List<ArrayDimension> dims = f.Dims;
             if (node.type == NodeType.ARRAY || node.type == NodeType.STRUCT_ARRAY) {
                 dims = new(dims);
                 dims.AddAll(ArrayDimensions(node.vte));
@@ -752,8 +752,8 @@ public static class TypeInfoTree {
             if (node.type == NodeType.ARRAY && node.softdatatype == Softdatatype.BOOL) {
                 nonoptBit = node.arrayBitOffsetNonopt;
             }
-            result.Add(new Tag(names, ids, node.softdatatype, optAddress, optBit, nonoptAddress, nonoptBit,
-                    vte == null ? 0 : vte.symbolCrc, dims, vte == null ? 0 : vte.offsetInfo.unspecified1));
+            result.Add(new Tag(names, ids, node.softdatatype, optAddress, optBit, nonoptAddress, (int) nonoptBit,
+                    vte == null ? 0 : (uint) vte.symbolCrc, dims, vte == null ? 0 : vte.offsetInfo.unspecified1));
         }
     }
 }

@@ -4,7 +4,7 @@ using S7CommPlus.V1SessionKey;
 namespace S7CommPlus;
 
 /// <summary>S7CommPlus wire datatypes (the second byte of a PValue).</summary>
-public static class DataType {
+internal static class DataType {
 
     public const int NULL = 0x00;
     public const int BOOL = 0x01;

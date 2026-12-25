@@ -5,7 +5,7 @@ namespace S7CommPlus;
 
 
 /// <summary>Queries over a decoded object tree.</summary>
-public static class ObjectTree {
+internal static class ObjectTree {
 
     /// <summary>
     /// The attributes (<c>Item.Attribute</c> or <c>Item.AttributeStruct</c>) of the tree's

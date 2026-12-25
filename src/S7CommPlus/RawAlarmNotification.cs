@@ -10,7 +10,7 @@ namespace S7CommPlus;
 /// the alarm subscription id, a reserved word, the return value <c>0x81</c> and object trees
 /// while the next byte is <c>0xA1</c>.
 /// </summary>
-public sealed record AlarmNotification(Notification Head, AlarmNotification.Section? Alarms) {
+internal sealed record RawAlarmNotification(Notification Head, RawAlarmNotification.Section? Alarms) {
     public const int RETURN_VALUE = 0x81;
     /// <summary>The class of an alarm object.</summary>
     public const long ALARM_CLASS_ID = 2681;
@@ -19,14 +19,14 @@ public sealed record AlarmNotification(Notification Head, AlarmNotification.Sect
     public sealed record Section(long SubscriptionId, int Reserved, List<List<Item>> Objects) {
     }
 
-    public static AlarmNotification Decode(ByteReader input) {
+    public static RawAlarmNotification Decode(ByteReader input) {
         Notification Head = Notification.Decode(input);
         if (Head.Items.Count != 0) {
             throw DecodeException.Invalid("alarm notification with data-change values");
         }
         int next = input.Peek();
         if (next <= 0) {
-            return new AlarmNotification(Head, null);
+            return new RawAlarmNotification(Head, null);
         }
         long subscriptionId = input.U32();
         int reserved = input.U16();
@@ -38,7 +38,7 @@ public sealed record AlarmNotification(Notification Head, AlarmNotification.Sect
         while (input.Peek() == 0xa1) {
             objects.Add(Item.DecodeTree(input));
         }
-        return new AlarmNotification(Head, new Section(subscriptionId, reserved, objects));
+        return new RawAlarmNotification(Head, new Section(subscriptionId, reserved, objects));
     }
 
     /// <summary>The subscription id s7commplus reports: the alarm part's when the head's is 0.</summary>

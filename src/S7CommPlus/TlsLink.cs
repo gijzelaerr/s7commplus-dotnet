@@ -1,3 +1,5 @@
+#nullable enable
+
 using System.Security.Cryptography;
 using HashAlgorithm = Org.BouncyCastle.Tls.HashAlgorithm;
 using System.Security.Cryptography.X509Certificates;
@@ -44,7 +46,7 @@ internal sealed class TlsLink : SecureLink {
         internal byte[]? omsSecret;
         internal byte[]? peerFingerprint;
         internal bool complete;
-        internal S7CommPlusException? certificateFailure;
+        internal S7CommPlusException? failure;
 
         internal Client(TlsOptions options, string host) : base(new BcTlsCrypto(new SecureRandom())) {
             this.host = host;
@@ -93,20 +95,25 @@ internal sealed class TlsLink : SecureLink {
         public void NotifyServerCertificate(TlsServerCertificate serverCertificate) {
             TlsCertificate[] list = serverCertificate.Certificate.GetCertificateList();
             if (list.Length == 0) {
-                client.certificateFailure = new S7CommPlusException("PLC TLS certificate rejected: PLC presented no certificate");
+                client.failure = new S7CommPlusException("PLC TLS certificate rejected: PLC presented no certificate");
                 throw new TlsFatalAlert(AlertDescription.bad_certificate);
             }
             try {
                 CheckTrusted(client.Options, client.host, list);
             } catch (Exception e) when (e is CryptographicException || e is S7CommPlusException || e is IOException) {
-                client.certificateFailure = new S7CommPlusException("PLC TLS certificate rejected: " + e.Message, e);
+                client.failure = new S7CommPlusException("PLC TLS certificate rejected: " + e.Message, e);
                 throw new TlsFatalAlert(AlertDescription.bad_certificate);
             }
             client.peerFingerprint = SHA256.HashData(list[0].GetEncoded());
         }
 
         public TlsCredentials? GetClientCredentials(Org.BouncyCastle.Tls.CertificateRequest certificateRequest) {
-            return ClientCredentials(client, certificateRequest);
+            try {
+                return ClientCredentials(client, certificateRequest);
+            } catch (Exception e) when (e is IOException or S7CommPlusException) {
+                client.failure = e as S7CommPlusException ?? new S7CommPlusException("Cannot read the client certificate: " + e.Message, e);
+                throw new TlsFatalAlert(AlertDescription.internal_error, e);
+            }
         }
     }
 
@@ -115,11 +122,11 @@ internal sealed class TlsLink : SecureLink {
     /// file is set (the pin is checked after the handshake).
     /// </summary>
     private static void CheckTrusted(TlsOptions options, string host, TlsCertificate[] list) {
-        if (options.caCertificates == null) {
+        if (options.CaCertificateFile == null) {
             return;
         }
         var roots = new X509Certificate2Collection();
-        roots.ImportFromPemFile(options.caCertificates);
+        roots.ImportFromPemFile(options.CaCertificateFile);
         using var chain = new X509Chain();
         chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
         chain.ChainPolicy.CustomTrustStore.AddRange(roots);
@@ -149,12 +156,12 @@ internal sealed class TlsLink : SecureLink {
     /// <summary>The client certificate and key, signing with a scheme the PLC asked for, or null.</summary>
     private static TlsCredentials? ClientCredentials(Client client, Org.BouncyCastle.Tls.CertificateRequest request) {
         TlsOptions options = client.Options;
-        if (options.clientCertificate == null || options.clientKey == null) {
+        if (options.ClientCertificateFile == null || options.ClientKeyFile == null) {
             return null;
         }
         var certificates = new List<TlsCertificate>();
         var crypto = (BcTlsCrypto)client.Crypto;
-        using (var reader = new StreamReader(options.clientCertificate)) {
+        using (var reader = new StreamReader(options.ClientCertificateFile)) {
             var pem = new PemReader(reader);
             object item;
             while ((item = pem.ReadObject()) != null) {
@@ -164,10 +171,10 @@ internal sealed class TlsLink : SecureLink {
             }
         }
         if (certificates.Count == 0) {
-            throw new S7CommPlusException("No certificate in " + options.clientCertificate);
+            throw new S7CommPlusException("No certificate in " + options.ClientCertificateFile);
         }
         AsymmetricKeyParameter key;
-        using (var reader = new StreamReader(options.clientKey)) {
+        using (var reader = new StreamReader(options.ClientKeyFile)) {
             object item = new PemReader(reader).ReadObject();
             key = item switch {
                 AsymmetricCipherKeyPair pair => pair.Private,
@@ -212,26 +219,21 @@ internal sealed class TlsLink : SecureLink {
         }
     }
 
-    internal static TlsLink Start(IsoTcpTransport transport, string host, TlsOptions options) {
-        if (options.caCertificates == null && options.pinnedFingerprint == null) {
-            LOG.Warning("TLS without a CA or a pinned fingerprint: the PLC certificate is not verified");
+    internal static async Task<TlsLink> StartAsync(IsoTcpTransport transport, string host, TlsOptions options,
+            CancellationToken cancellationToken) {
+        if (options.CaCertificateFile == null && options.Pin == null) {
+            LOG.Warning("TLS without a CA or a certificate fingerprint: the PLC certificate is not verified");
         }
         var link = new TlsLink(transport, new Client(options, host));
         try {
             link.protocol.Connect(link.client);
-            link.Flush();
+            await link.FlushAsync(cancellationToken).ConfigureAwait(false);
             while (!link.client.complete) {
-                link.protocol.OfferInput(transport.Receive());
-                link.Flush();
+                link.protocol.OfferInput(await transport.ReceiveAsync(cancellationToken).ConfigureAwait(false));
+                await link.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
         } catch (IOException e) {
-            if (link.client.certificateFailure != null) {
-                throw link.client.certificateFailure;
-            }
-            if (e is S7CommPlusException) {
-                throw;
-            }
-            throw new S7CommPlusException("TLS handshake failed: " + e.Message, e);
+            throw link.client.failure ?? new S7CommPlusException("TLS handshake failed: " + e.Message, e);
         }
         CheckPin(options, link.client.peerFingerprint);
         LOG.Fine("TLS session established");
@@ -240,101 +242,104 @@ internal sealed class TlsLink : SecureLink {
 
     /// <summary>Raises unless the peer certificate matches the pin, when one is set.</summary>
     internal static void CheckPin(TlsOptions options, byte[]? peerFingerprint) {
-        if (options.pinnedFingerprint == null) {
+        if (options.Pin == null) {
             return;
         }
         if (peerFingerprint == null) {
             throw new S7CommPlusException("PLC did not present a TLS certificate to pin");
         }
-        if (!CryptographicOperations.FixedTimeEquals(peerFingerprint, options.pinnedFingerprint)) {
+        if (!CryptographicOperations.FixedTimeEquals(peerFingerprint, options.Pin)) {
             throw new S7CommPlusException("PLC TLS certificate does not match the pinned fingerprint (expected "
-                    + ByteWriter.Hex(options.pinnedFingerprint) + ", got " + ByteWriter.Hex(peerFingerprint) + ")");
+                    + ByteWriter.Hex(options.Pin) + ", got " + ByteWriter.Hex(peerFingerprint) + ")");
         }
     }
 
-    private void Flush() {
-        int available = protocol.GetAvailableOutputBytes();
-        if (available > 0) {
-            byte[] output = new byte[available];
-            protocol.ReadOutput(output, 0, available);
-            transport.Send(output);
+    /// <summary>The TLS records BouncyCastle has ready to send.</summary>
+    private byte[] TakeOutput() {
+        byte[] output = new byte[protocol.GetAvailableOutputBytes()];
+        protocol.ReadOutput(output, 0, output.Length);
+        return output;
+    }
+
+    private async Task FlushAsync(CancellationToken cancellationToken) {
+        byte[] output = TakeOutput();
+        if (output.Length > 0) {
+            await transport.SendAsync(output, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    public byte[]? OmsSecret() {
-        return client.omsSecret?.ToArray();
-    }
+    public byte[]? OmsSecret => client.omsSecret?.ToArray();
 
-    public byte[]? PeerFingerprint() {
-        return client.peerFingerprint?.ToArray();
-    }
+    public byte[]? PeerFingerprint => client.peerFingerprint?.ToArray();
 
-    public void Send(byte[] data) {
+    public bool Connected => !protocol.IsClosed && transport.Connected;
+
+    public bool HasInput => protocol.GetAvailableInputBytes() > 0 || transport.HasInput;
+
+    private void CheckOpen() {
         if (protocol.IsClosed) {
-            throw new S7CommPlusException.ConnectionLostException("TLS session closed by peer");
-        }
-        try {
-            protocol.WriteApplicationData(data, 0, data.Length);
-            Flush();
-        } catch (IOException e) when (e is not S7CommPlusException) {
-            throw Lost(e);
+            throw new S7CommPlusConnectionLostException("TLS session closed by peer");
         }
     }
 
     /// <summary>A TLS alert or record error, which ends the session.</summary>
-    private S7CommPlusException Lost(IOException e) {
+    private S7CommPlusConnectionLostException Lost(IOException e) {
         transport.Dispose();
-        return new S7CommPlusException.ConnectionLostException("TLS session failed: " + e.Message, e);
+        return new S7CommPlusConnectionLostException("TLS session failed: " + e.Message, e);
     }
 
-    public bool WaitReadable(int millis) {
-        return protocol.GetAvailableInputBytes() > 0 || transport.WaitReadable(millis);
+    public async Task SendAsync(byte[] data, CancellationToken cancellationToken) {
+        CheckOpen();
+        try {
+            protocol.WriteApplicationData(data, 0, data.Length);
+        } catch (IOException e) {
+            throw Lost(e);
+        }
+        await FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    public bool Fill() {
+    public Task WaitReadableAsync(CancellationToken cancellationToken) {
+        return transport.WaitReadableAsync(cancellationToken);
+    }
+
+    public async Task<bool> FillAsync(CancellationToken cancellationToken) {
         if (protocol.GetAvailableInputBytes() > 0) {
             return true;
         }
-        if (protocol.IsClosed) {
-            throw new S7CommPlusException.ConnectionLostException("TLS session closed by peer");
-        }
-        byte[] records = transport.Receive();
+        CheckOpen();
+        byte[] records = await transport.ReceiveAsync(cancellationToken).ConfigureAwait(false);
         try {
             protocol.OfferInput(records);
-            Flush();
-        } catch (IOException e) when (e is not S7CommPlusException) {
+        } catch (IOException e) {
             throw Lost(e);
         }
+        await FlushAsync(cancellationToken).ConfigureAwait(false);
         return protocol.GetAvailableInputBytes() > 0;
     }
 
-    public byte[] Receive() {
-        while (true) {
-            int available = protocol.GetAvailableInputBytes();
-            if (available > 0) {
-                byte[] data = new byte[available];
-                protocol.ReadInput(data, 0, available);
-                return data;
-            }
-            Fill();
+    public async Task<byte[]> ReceiveAsync(CancellationToken cancellationToken) {
+        while (!await FillAsync(cancellationToken).ConfigureAwait(false)) {
+            // a record without application data
         }
+        byte[] data = new byte[protocol.GetAvailableInputBytes()];
+        protocol.ReadInput(data, 0, data.Length);
+        return data;
     }
 
-    public void SetTimeout(int millis) {
-        transport.SetTimeout(millis);
-    }
-
-    public bool Connected() {
-        return !protocol.IsClosed && transport.Connected();
-    }
-
+    /// <summary>Closes the connection without a close_notify: <see cref="EndAsync"/> sends one.</summary>
     public void Dispose() {
-        try {
-            protocol.Close();
-            Flush();
-        } catch (Exception) {
-            // best effort
-        }
         transport.Dispose();
+    }
+
+    /// <summary>Tells the PLC that no more data follows (a TLS close_notify).</summary>
+    public async Task EndAsync(CancellationToken cancellationToken) {
+        if (!protocol.IsClosed) {
+            try {
+                protocol.Close();
+            } catch (IOException e) {
+                throw Lost(e);
+            }
+            await FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 }

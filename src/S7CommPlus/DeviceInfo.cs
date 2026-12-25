@@ -4,13 +4,21 @@ using System.Text.RegularExpressions;
 namespace S7CommPlus;
 
 
-/// <summary>What a PLC's ServerSessionVersion says about it, ported from s7commplus <c>devices.py</c>.</summary>
+/// <summary>What a PLC says about itself when a session opens.</summary>
+/// <param name="DeviceString">The text the PLC sent.</param>
+/// <param name="OrderNumber">The order number, such as <c>6ES7 512-1SK01-0AB0</c>.</param>
+/// <param name="Firmware">The firmware version, such as <c>V2.9</c>.</param>
+/// <param name="Name">The name of the module, or null when the order number is not known.</param>
+/// <param name="Family">
+/// <c>s7-1200</c>, <c>s7-1500</c>, <c>s7-1500-sp</c> (SP and software controllers), <c>plcsim</c> or <c>et200</c>; null when
+/// unknown.
+/// </param>
 public sealed record DeviceInfo(string DeviceString, string OrderNumber, string Firmware, string? Name, string? Family) {
     /// <summary>
     /// Order number to module name for S7-1200/1500 controllers, their SIPLUS variants, the
     /// software controllers and PLCSIM, from s7commplus (resource <c>devices.tsv</c>).
     /// </summary>
-    public static readonly IReadOnlyDictionary<string, string> DEVICE_NAMES = LoadNames();
+    internal static readonly IReadOnlyDictionary<string, string> DEVICE_NAMES = LoadNames();
 
     private static readonly Regex SP_OR_SOFTWARE = new("\\b1\\d{3}SP|\\b15\\d\\dS\\b");
 
@@ -33,7 +41,7 @@ public sealed record DeviceInfo(string DeviceString, string OrderNumber, string 
     /// Splits a PAOM string <c>&lt;series&gt;;&lt;order number&gt;;&lt;firmware&gt;</c>, with any padding around the
     /// fields, or returns null when it has fewer than three fields.
     /// </summary>
-    public static DeviceInfo? Parse(string DeviceString) {
+    internal static DeviceInfo? Parse(string DeviceString) {
         string[] fields = DeviceString.JSplit(";", -1);
         if (fields.Length < 3 || fields[1].PyStrip().IsEmpty()) {
             return null;
@@ -44,7 +52,7 @@ public sealed record DeviceInfo(string DeviceString, string OrderNumber, string 
     }
 
     /// <summary>The module name of an order number (or of the middle field of a PAOM string), or null.</summary>
-    public static string? NameOf(string OrderNumber) {
+    internal static string? NameOf(string OrderNumber) {
         string key = OrderNumber.PyStrip();
         if (key.Contains(";")) {
             string[] fields = key.JSplit(";", -1);
@@ -57,7 +65,7 @@ public sealed record DeviceInfo(string DeviceString, string OrderNumber, string 
     /// The controller family: <c>s7-1200</c>, <c>s7-1500</c>, <c>s7-1500-sp</c> (SP and
     /// software controllers), <c>plcsim</c> or <c>et200</c>; null when unknown.
     /// </summary>
-    public static string? FamilyOf(string OrderNumber) {
+    internal static string? FamilyOf(string OrderNumber) {
         string? name = NameOf(OrderNumber);
         if (name == null) {
             return null;

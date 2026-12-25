@@ -8,7 +8,7 @@ namespace S7CommPlus;
 /// An attribute or member value: a scalar PValue, a fixed-size array, an array of BLOBs or a
 /// sparse array of BLOBs or WSTRINGs (s7commplus-lean <c>Tree.lean</c>).
 /// </summary>
-public interface Value {
+internal interface Value {
     /// <summary>The value's datatype byte.</summary>
     int Datatype { get; }
 

@@ -3,7 +3,6 @@
     <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
     <RootNamespace>S7CommPlus</RootNamespace>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <NoWarn>$(NoWarn);CS1591</NoWarn>
     <PackageId>S7CommPlus</PackageId>
     <Description>A pure .NET client for the Siemens S7CommPlus protocol of S7-1200 and S7-1500 PLCs.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -21,5 +20,6 @@
     <InternalsVisibleTo Include="S7CommPlus.Tests" />
     <EmbeddedResource Include="devices.tsv" LogicalName="S7CommPlus.devices.tsv" />
     <InternalsVisibleTo Include="s7commplus-dotnet-decode" />
+    <InternalsVisibleTo Include="s7commplus-stress" />
   </ItemGroup>
 </Project>

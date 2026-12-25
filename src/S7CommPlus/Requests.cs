@@ -5,7 +5,7 @@ namespace S7CommPlus;
 
 
 /// <summary>Request payload builders, byte for byte as s7commplus builds them.</summary>
-public static class Requests {
+internal static class Requests {
 
     /// <summary>
     /// The ObjectQualifier: ParentRID RID(0), CompositionAID AID(0) and KeyQualifier UDINT. A V1
@@ -250,7 +250,7 @@ public static class Requests {
     /// attribute 1830 (s7commplus <c>_build_session_setup_frame</c>).
     /// </summary>
     public static byte[] SessionSetupPayload(long sessionId, byte[] serverSessionVersion, int protocolVersion,
-            byte[] securityKey) {
+            byte[]? securityKey) {
         ByteWriter output = new ByteWriter().U32(sessionId);
         if (securityKey != null) {
             output.VlqU32(2).VlqU32(2).VlqU32(Protocol.Ids.SESSION_SETUP_LEGITIMATION)

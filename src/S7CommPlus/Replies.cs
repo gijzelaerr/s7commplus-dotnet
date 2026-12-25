@@ -5,7 +5,7 @@ namespace S7CommPlus;
 
 
 /// <summary>Reply payload parsers, following s7commplus <c>client.py</c>.</summary>
-public static class Replies {
+internal static class Replies {
     private static readonly Logger LOG = Logger.GetLogger(typeof(Replies));
     /// <summary>An S7-1200 wraps a single BOOL or USINT in <c>[value 00 | 00 04 00 00 00 00]</c>.</summary>
     private static readonly byte[] SCALAR_SUFFIX = {0x00, 0x04, 0x00, 0x00, 0x00, 0x00};
@@ -30,7 +30,7 @@ public static class Replies {
             if (decoded.Failed && decoded.Source == 0 && decoded.Code == ReturnValue.SERVICE_ACCESS_DENIED) {
                 message += ". The session's access level does not allow it; log in with a password that grants this access";
             }
-            throw new S7CommPlusException.ReturnValueException(message, value.Value);
+            throw new S7CommPlusReturnValueException(message, (ulong) value.Value);
         }
         return value.Consumed;
     }
@@ -174,7 +174,7 @@ public static class Replies {
             } catch (DecodeException) {
                 // reported below
             }
-            throw new S7CommPlusException.ReturnValueException("Write failed with return value " + ReturnValue.Of(value), value);
+            throw new S7CommPlusReturnValueException("Write failed with return value " + ReturnValue.Of(value), (ulong) value);
         }
         if (errors.Count != 0) {
             StringBuilder text = new StringBuilder("Write failed:");
@@ -218,8 +218,8 @@ public static class Replies {
     /// The objects of an EXPLORE reply's object tree, each listed when it closes (s7commplus
     /// <c>_parse_program_objects</c>). The walk stops at the first value it cannot decode.
     /// </summary>
-    public static List<Client.ProgramObject> ProgramObjects(byte[] reply) {
-        List<Client.ProgramObject> objects = new();
+    public static List<ProgramObjectEntry> ProgramObjects(byte[] reply) {
+        List<ProgramObjectEntry> objects = new();
         LinkedList<object[]> stack = new();
         try {
             int offset = reply.Length > 0 ? Vlq.DecodeUInt64(reply, 0).Consumed : 0;
@@ -242,7 +242,7 @@ public static class Replies {
                     offset++;
                     if (stack.Count != 0) {
                         object[] o = stack.Pop();
-                        objects.Add(new Client.ProgramObject((long) o[0], (long) o[1], (string) o[2], (long?) o[3], (long?) o[4],
+                        objects.Add(new ProgramObjectEntry((long) o[0], (long) o[1], (string) o[2], (long?) o[3], (long?) o[4],
                                 (bool) o[5], (bool) o[6]));
                     }
                 } else if (tag == Protocol.Element.ATTRIBUTE) {
@@ -268,7 +268,7 @@ public static class Replies {
                     bool scalar = (flags & 0x10) == 0;
                     if (id.Value == Protocol.Ids.OBJECT_VARIABLE_TYPE_NAME) {
                         stack.Peek()[2] = BlockName(bytes);
-                    } else if (id.Value == BlockProperties.BLOCK_BLOCK_LANGUAGE) {
+                    } else if (id.Value == BlockPropertiesReply.BLOCK_BLOCK_LANGUAGE) {
                         // a fixed-width USINT or UINT by firmware, never a VLQ
                         if (scalar && datatype == DataType.USINT && bytes.Length >= 1) {
                             stack.Peek()[4] = (long) (bytes[0] & 0xff);

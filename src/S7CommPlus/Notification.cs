@@ -10,7 +10,7 @@ namespace S7CommPlus;
 /// three reserved words, the credit tick, the sequence number (VLQ), an optional timestamp
 /// (present when the next byte is 0) and the change counter, then items up to status <c>0x00</c>.
 /// </summary>
-public sealed record Notification(long SubscriptionId, int[] Reserved, int CreditTick, long SequenceNumber, long Timestamp, int ChangeCounter, List<Notification.NotificationItem> Items) {
+internal sealed record Notification(long SubscriptionId, int[] Reserved, int CreditTick, long SequenceNumber, long Timestamp, int ChangeCounter, List<Notification.NotificationItem> Items) {
     public const int OPCODE = 0x33;
 
 

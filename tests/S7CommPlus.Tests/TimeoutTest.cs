@@ -6,23 +6,34 @@ using Xunit;
 namespace S7CommPlus;
 
 
-public class IsoTcpTransportTest {
+public class TimeoutTest {
     /// <summary>Each byte comes within the timeout, the whole frame does not.</summary>
     [Fact]
     public async Task AFrameThatTricklesInTimesOut() {
         using TcpListener server = new TcpListener(IPAddress.Loopback, 0);
         server.Start();
         Task plc = Trickle(server);
-        using (IsoTcpTransport transport = new IsoTcpTransport(
-                "127.0.0.1", ((IPEndPoint) server.LocalEndpoint).Port, ConnectionType.HMI)) {
-            await Task.Run(() => transport.Connect(5000));
-            transport.SetTimeout(500);
+        await using (S7CommPlusClient client = new("127.0.0.1", new S7CommPlusClientOptions {
+                Port = ((IPEndPoint) server.LocalEndpoint).Port, RequestTimeout = TimeSpan.FromMilliseconds(500),
+                ConnectTimeout = TimeSpan.FromMilliseconds(1500)})) {
             Stopwatch watch = Stopwatch.StartNew();
-            await Assert.ThrowsAsync<S7CommPlusException.TimeoutException>(() => Task.Run(transport.Receive));
+            await Assert.ThrowsAsync<S7CommPlusTimeoutException>(() => client.ConnectAsync());
             Assert.InRange(watch.ElapsedMilliseconds, 0, 5000);
-            Assert.False(transport.Connected());
+            Assert.False(client.IsConnected);
         }
         await plc;
+    }
+
+    [Fact]
+    public async Task ConnectingCanBeCanceled() {
+        using TcpListener server = new TcpListener(IPAddress.Loopback, 0); // accepts, and never answers
+        server.Start();
+        await using S7CommPlusClient client = new("127.0.0.1", new S7CommPlusClientOptions {
+            Port = ((IPEndPoint) server.LocalEndpoint).Port, ConnectTimeout = TimeSpan.FromSeconds(30)});
+        using CancellationTokenSource stop = new(200);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => client.ConnectAsync(stop.Token).WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.False(client.IsConnected);
     }
 
     private static async Task Trickle(TcpListener server) {

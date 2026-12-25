@@ -4,7 +4,7 @@ using S7CommPlus.V1SessionKey;
 namespace S7CommPlus;
 
 /// <summary>S7CommPlus constants, from s7commplus <c>protocol.py</c>.</summary>
-public static class Protocol {
+internal static class Protocol {
 
     public const int PROTOCOL_ID = 0x72;
 

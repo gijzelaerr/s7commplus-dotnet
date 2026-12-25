@@ -10,7 +10,7 @@ namespace S7CommPlus;
 /// BLOB and WSTRING keep their bytes in <c>.Data</c> (WSTRING as UTF-8, unchecked). A BLOB
 /// with root id 2 or more is type-safe and carries an eight-byte header and flags.
 /// </summary>
-public sealed class PValue {
+internal sealed class PValue {
     private readonly int datatype;
     private readonly long bits;
     private readonly byte[] data;

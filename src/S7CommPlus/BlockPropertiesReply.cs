@@ -15,9 +15,9 @@ namespace S7CommPlus;
 /// this port is checked against s7commplus on replies captured from a CPU 1512SP F-1 PN FW V1.8.4
 /// and against the emulator.
 /// </summary>
-public sealed record BlockProperties(string Name, long? Number, long? Language, long? LoadMemory, long? WorkMemory, long? BlockModifiedNs, long? InterfaceModifiedNs, long? DataModifiedNs, long? LastLoadedNs, Dictionary<string, string> Title, Dictionary<string, string> Comment, string Author, string Family, string UserDefinedId, string Version, string BlockType, string DbKind, string DbTypeName, long? DbTypeNumber, string DatablockType, long? TypeInfoRid) {
+internal sealed record BlockPropertiesReply(string Name, long? Number, long? Language, long? LoadMemory, long? WorkMemory, long? BlockModifiedNs, long? InterfaceModifiedNs, long? DataModifiedNs, long? LastLoadedNs, Dictionary<string, string> Title, Dictionary<string, string> Comment, string Author, string Family, string UserDefinedId, string Version, string BlockType, string DbKind, string DbTypeName, long? DbTypeNumber, string DatablockType, long? TypeInfoRid) {
 
-    private static readonly Logger LOG = Logger.GetLogger(typeof(BlockProperties));
+    private static readonly Logger LOG = Logger.GetLogger(typeof(BlockPropertiesReply));
 
 
     internal const long BLOCK_BLOCK_LANGUAGE = 2523;
@@ -32,7 +32,7 @@ public sealed record BlockProperties(string Name, long? Number, long? Language, 
     internal const long BLOCK_IDENT_ES = 2449;
     internal const long DB_TYPE_INFO_RID = 7833;
 
-    /// <summary>The attributes <c>Client.BlockProperties</c> asks for (s7commplus <c>BLOCK_PROPERTY_ATTRIBUTES</c>).</summary>
+    /// <summary>The attributes <c>GetBlockPropertiesAsync</c> asks for (s7commplus <c>BLOCK_PROPERTY_ATTRIBUTES</c>).</summary>
     public static readonly List<long> ATTRIBUTES = J.ListOf(Protocol.Ids.OBJECT_VARIABLE_TYPE_NAME,
             Protocol.Ids.BLOCK_BLOCK_NUMBER, BLOCK_BLOCK_LANGUAGE, BLOCK_LOAD_MEMORY, BLOCK_WORK_MEMORY,
             BLOCK_CODE_MODIFIED, BLOCK_INTERFACE_MODIFIED, BLOCK_DATA_MODIFIED, BLOCK_LAST_LOADED, AS_OBJECT_ES_TITLE,
@@ -49,7 +49,7 @@ public sealed record BlockProperties(string Name, long? Number, long? Language, 
     private static readonly Dictionary<int, string> LANGUAGE_TAGS = new();
     private static readonly Dictionary<int, string> LANGUAGES = new();
 
-    static BlockProperties() {
+    static BlockPropertiesReply() {
         object[] tags = {1028, "zh-TW", 1029, "cs-CZ", 1030, "da-DK", 1031, "de-DE", 1032, "el-GR", 1033, "en-US",
             1034, "es-ES", 1035, "fi-FI", 1036, "fr-FR", 1038, "hu-HU", 1040, "it-IT", 1041, "ja-JP", 1042, "ko-KR",
             1043, "nl-NL", 1044, "nb-NO", 1045, "pl-PL", 1046, "pt-BR", 1048, "ro-RO", 1049, "ru-RU", 1051, "sk-SK",
@@ -147,7 +147,7 @@ public sealed record BlockProperties(string Name, long? Number, long? Language, 
     /// Decodes the reply to an EXPLORE of a block's RID that asked for <c>.ATTRIBUTES</c>. Only
     /// the attributes of the object <c>relationId</c> are read, not those of objects inside it.
     /// </summary>
-    public static BlockProperties Parse(byte[] reply, long relationId) {
+    public static BlockPropertiesReply Parse(byte[] reply, long relationId) {
         ObjectAttributes obj = FindObjectAttributes(reply, relationId);
         Dictionary<long, Found> a = obj.Attributes;
         XmlDocument? identEs = ParseIdentEs(reply, a.Get(BLOCK_IDENT_ES));
@@ -155,7 +155,7 @@ public sealed record BlockProperties(string Name, long? Number, long? Language, 
         long? Number = Unsigned(reply, a.Get(Protocol.Ids.BLOCK_BLOCK_NUMBER));
         long? TypeInfoRid = Rid(reply, a.Get(DB_TYPE_INFO_RID));
         IdentEs details = DecodeIdentEs(identEs, BlockType, TypeInfoRid, Number);
-        return new BlockProperties(
+        return new BlockPropertiesReply(
                 ReadName(reply, a.Get(Protocol.Ids.OBJECT_VARIABLE_TYPE_NAME)),
                 Number,
                 Unsigned(reply, a.Get(BLOCK_BLOCK_LANGUAGE)),
@@ -261,7 +261,7 @@ public sealed record BlockProperties(string Name, long? Number, long? Language, 
         int offset;
         try {
             offset = Vlq.DecodeUInt64(reply, 0).Consumed;
-        } catch (Exception e) when (e is not IOException) {
+        } catch (Exception e) when (e is not S7CommPlusException) {
             throw new S7CommPlusException("EXPLORE reply is truncated: " + e.Message, e);
         }
         // A header byte can be 0xA1 too, so look for the object start together with the RID
@@ -326,7 +326,7 @@ public sealed record BlockProperties(string Name, long? Number, long? Language, 
                     offset++; // an element this parser does not read
                 }
             }
-        } catch (Exception e) when (e is not IOException) {
+        } catch (Exception e) when (e is not S7CommPlusException) {
             throw new S7CommPlusException("EXPLORE reply is truncated or malformed: " + e.Message, e);
         }
     }

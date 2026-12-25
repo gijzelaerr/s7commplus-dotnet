@@ -59,29 +59,16 @@ public class RequestPlannerTest {
                     return Requests.WritePayload(addresses, values, Protocol.V2);
                 });
             case "symbolic-read": {
-                List<Subscriptions.Item> items = new();
-                foreach (string item in spec.JSplit(",")) {
-                    items.Add(Subscriptions.Item.Of(item));
-                }
+                List<SubscriptionItem> items = spec.Split(',').Select(SubscriptionItem.FromAccessSequence).ToList();
                 return Plan(items, maxItems, maxBytes, overhead, part => {
                     List<Requests.Address> addresses = new();
-                    part.ForEach(i => addresses.Add(Requests.SymbolicAddress(i.AccessArea, i.Lids, 0)));
+                    part.ForEach(i => addresses.Add(Requests.SymbolicAddress(i.AccessArea, i.Lids.Select(lid => (long) lid).ToList(), 0)));
                     return Requests.ReadPayload(addresses, Protocol.V2);
                 });
             }
-            case "subscriptions": {
-                List<Subscriptions.Item> items = new();
-                foreach (string item in spec.JSplit(",")) {
-                    items.Add(Subscriptions.Item.Of(item));
-                }
-                List<string> output = new();
-                foreach (RequestPlanner.Chunk<Subscriptions.Item> group in Client.SubscriptionGroups(items, 0x3C2, 100, 10, maxBytes,
-                        overhead)) {
-                    output.Add(ByteWriter.Hex(Subscriptions.BuildRequest(0x3C2, group.Items, 100, 10, 1, 0x7fffc001L)
-                            .Payload));
-                }
-                return output;
-            }
+            case "subscriptions":
+                return Hex(S7CommPlusClient.SubscriptionGroups(spec.Split(',').Select(SubscriptionItem.FromAccessSequence).ToList(), 0x3C2,
+                        new SubscriptionOptions(), maxBytes, overhead));
             default:
                 throw new Xunit.Sdk.XunitException("" + kind);
         }
@@ -110,10 +97,10 @@ public class RequestPlannerTest {
 
     [Fact]
     public void SubscriptionGroupsRejectDuplicateReferenceIds() {
-        Subscriptions.Item a = Subscriptions.Item.Of("8A0E0007.A");
-        Assert.ThrowsAny<ArgumentException>(() => Client.SubscriptionGroups(J.ListOf(a.WithReferenceId(2), a), 1, 100, 10,
-                900, 27));
-        Assert.ThrowsAny<ArgumentException>(() => Client.SubscriptionGroups(new List<Subscriptions.Item>(), 1, 100, 10, 900, 27));
+        SubscriptionItem a = SubscriptionItem.FromAccessSequence("8A0E0007.A");
+        Assert.ThrowsAny<ArgumentException>(() => S7CommPlusClient.SubscriptionGroups([a with { ReferenceId = 2 }, a], 1,
+                new SubscriptionOptions(), 900, 27));
+        Assert.ThrowsAny<ArgumentException>(() => S7CommPlusClient.SubscriptionGroups([], 1, new SubscriptionOptions(), 900, 27));
         Assert.Empty(RequestPlanner.Plan(new List<int>(), 50, 900, 27, part => new byte[0]));
     }
 }

@@ -10,7 +10,7 @@ namespace S7CommPlus;
 /// and the form <c>write_tags</c> sends (s7commplus <c>catalog._WIRE_TYPES</c> and
 /// <c>_WRITE_FORMS</c>).
 /// </summary>
-public static class Softdatatype {
+internal static class Softdatatype {
 
     public const int BOOL = 1;
     public const int CHAR = 3;

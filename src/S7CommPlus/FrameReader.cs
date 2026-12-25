@@ -1,8 +1,6 @@
-using System.Text;
-using S7CommPlus.V1SessionKey;
+#nullable enable
 
 namespace S7CommPlus;
-
 
 /// <summary>
 /// Reads S7CommPlus messages from a byte stream, reassembling replies a PLC splits over several
@@ -10,7 +8,7 @@ namespace S7CommPlus;
 /// trailer <c>72 VER 00 00</c> (s7commplus <c>SessionCore._reassemble</c>). SystemEvents between
 /// fragments are checked and skipped.
 /// </summary>
-sealed class FrameReader {
+internal sealed class FrameReader {
     internal const int MAX_BYTES = 16 * 1024 * 1024;
     internal const int MAX_FRAGMENTS = 4096;
     internal const int MAX_SYSTEM_EVENTS = 16;
@@ -29,14 +27,9 @@ sealed class FrameReader {
         this.link = link;
     }
 
-    internal void Clear() {
-        buffer = new byte[0];
-        start = 0;
-    }
-
-    private void Need(int count) {
+    private async Task NeedAsync(int count, CancellationToken cancellationToken) {
         while (buffer.Length - start < count) {
-            byte[] chunk = link.Receive();
+            byte[] chunk = await link.ReceiveAsync(cancellationToken).ConfigureAwait(false);
             byte[] joined = J.CopyOf(J.CopyOfRange(buffer, start, buffer.Length), buffer.Length - start + chunk.Length);
             Array.Copy(chunk, 0, joined, buffer.Length - start, chunk.Length);
             buffer = joined;
@@ -44,8 +37,8 @@ sealed class FrameReader {
         }
     }
 
-    private byte[] Take(int count) {
-        Need(count);
+    private async Task<byte[]> TakeAsync(int count, CancellationToken cancellationToken) {
+        await NeedAsync(count, cancellationToken).ConfigureAwait(false);
         byte[] result = J.CopyOfRange(buffer, start, start + count);
         start += count;
         return result;
@@ -56,25 +49,25 @@ sealed class FrameReader {
     }
 
     /// <summary>Reads the next message; <c>check</c> may verify or transform each fragment's data.</summary>
-    internal Message Read(FragmentCheck? check) {
-        return Read(check, false)!;
+    internal async Task<Message> ReadAsync(FragmentCheck? check, CancellationToken cancellationToken) {
+        return (await ReadAsync(check, false, cancellationToken).ConfigureAwait(false))!;
     }
 
     /// <summary>
-    /// As <c>Read</c>, for a client that waits for no reply: null when only SystemEvents had arrived, so
+    /// As <c>ReadAsync</c>, for a client that waits for no reply: null when only SystemEvents had arrived, so
     /// that the client does not wait for a message that need not follow.
     /// </summary>
-    internal Message? ReadUnsolicited(FragmentCheck? check) {
-        return Read(check, true);
+    internal Task<Message?> ReadUnsolicitedAsync(FragmentCheck? check, CancellationToken cancellationToken) {
+        return ReadAsync(check, true, cancellationToken);
     }
 
-    private Message? Read(FragmentCheck? check, bool unsolicited) {
+    private async Task<Message?> ReadAsync(FragmentCheck? check, bool unsolicited, CancellationToken cancellationToken) {
         MemoryStream data = new MemoryStream();
         int fragments = 0;
         int systemEvents = 0;
         int version = -1;
         while (true) {
-            Need(4);
+            await NeedAsync(4, cancellationToken).ConfigureAwait(false);
             if (At(0) != Protocol.PROTOCOL_ID) {
                 throw new S7CommPlusException(J.Format("Expected S7CommPlus fragment header (0x72), got 0x%02x", At(0)));
             }
@@ -82,13 +75,13 @@ sealed class FrameReader {
             int length = (At(2) << 8) | At(3);
             if (fragmentVersion == Protocol.SYSTEM_EVENT) {
                 start += 4;
-                byte[] evt = Take(length);
+                byte[] evt = await TakeAsync(length, cancellationToken).ConfigureAwait(false);
                 SystemEvents.Check(evt);
                 if (++systemEvents > MAX_SYSTEM_EVENTS) {
                     throw new S7CommPlusException("Too many S7CommPlus SystemEvents while waiting for a response");
                 }
                 SkipTrailer(Protocol.SYSTEM_EVENT);
-                if (unsolicited && version < 0 && Drained()) {
+                if (unsolicited && version < 0 && Drained) {
                     return null;
                 }
                 continue;
@@ -103,13 +96,13 @@ sealed class FrameReader {
             if (length == 0) {
                 break;
             }
-            byte[] fragment = Take(length);
+            byte[] fragment = await TakeAsync(length, cancellationToken).ConfigureAwait(false);
             data.Write(check == null ? fragment : check(version, fragment));
             fragments++;
             if (fragments > MAX_FRAGMENTS || data.Length > MAX_BYTES) {
                 throw new S7CommPlusException("Reassembled response exceeds limits");
             }
-            Need(4);
+            await NeedAsync(4, cancellationToken).ConfigureAwait(false);
             if (At(0) == Protocol.PROTOCOL_ID && At(1) == version && At(2) == 0 && At(3) == 0) {
                 start += 4;
                 break;
@@ -119,9 +112,7 @@ sealed class FrameReader {
     }
 
     /// <summary>Whether every byte received so far has been read.</summary>
-    internal bool Drained() {
-        return start == buffer.Length;
-    }
+    internal bool Drained => start == buffer.Length;
 
     /// <summary>Consumes a <c>72 VER 00 00</c> trailer if one is already buffered.</summary>
     private void SkipTrailer(int version) {

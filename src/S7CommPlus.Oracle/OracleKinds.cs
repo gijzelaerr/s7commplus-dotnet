@@ -230,8 +230,8 @@ static class OracleKinds {
         }
         Link link = new OneShotLink(data);
         FrameReader reader = new FrameReader(link);
-        FrameReader.Message message = reader.Read(null);
-        if (!reader.Drained()) {
+        FrameReader.Message message = reader.ReadAsync(null, CancellationToken.None).GetAwaiter().GetResult();
+        if (!reader.Drained) {
             return null;
         }
         return message.Version + ":" + Hex(message.Data);
@@ -304,7 +304,7 @@ static class OracleKinds {
             }
         }
         StringJoiner text = new StringJoiner(";");
-        foreach (Client.ProgramObject o in Replies.ProgramObjects(data)) {
+        foreach (ProgramObjectEntry o in Replies.ProgramObjects(data)) {
             text.Add(o.Rid + ":" + o.ClassId + ":" + StrHex(o.Name) + ":" + Opt(o.LanguageCode) + ":"
                     + (o.KnowhowProtected ? 1 : 0) + ":" + (o.Unlinked ? 1 : 0) + ":" + Opt(o.BlockNumber));
         }
@@ -328,13 +328,13 @@ static class OracleKinds {
         if (StrictExplore(reply) == null) {
             return null;
         }
-        S7CommPlus.BlockProperties p = S7CommPlus.BlockProperties.Parse(reply, rid);
+        BlockPropertiesReply p = BlockPropertiesReply.Parse(reply, rid);
         string type = p.BlockType;
         return string.Join("/", Opt(type), p.Name == null ? "-" : StrHex(p.Name), Opt(p.Number), Opt(p.Language),
                 Opt(p.LoadMemory), Opt(p.WorkMemory), Opt(p.BlockModifiedNs), Opt(p.InterfaceModifiedNs),
                 Opt(p.DataModifiedNs), Opt(p.LastLoadedNs),
-                Texts(S7CommPlus.BlockProperties.RawTexts(reply, rid, S7CommPlus.BlockProperties.AS_OBJECT_ES_TITLE)),
-                Texts(S7CommPlus.BlockProperties.RawTexts(reply, rid, S7CommPlus.BlockProperties.AS_OBJECT_ES_COMMENT)), Opt(p.TypeInfoRid),
+                Texts(BlockPropertiesReply.RawTexts(reply, rid, BlockPropertiesReply.AS_OBJECT_ES_TITLE)),
+                Texts(BlockPropertiesReply.RawTexts(reply, rid, BlockPropertiesReply.AS_OBJECT_ES_COMMENT)), Opt(p.TypeInfoRid),
                 // a data block's kind comes from its IdentES document, which the reply lacks
                 "DB".Equals(type) ? "?" : "-");
     }
@@ -356,7 +356,7 @@ static class OracleKinds {
                 document = null;
             }
         }
-        S7CommPlus.BlockProperties.IdentEs d = S7CommPlus.BlockProperties.DecodeIdentEs(document, (flags & 1) != 0 ? "DB" : "FB",
+        BlockPropertiesReply.IdentEs d = BlockPropertiesReply.DecodeIdentEs(document, (flags & 1) != 0 ? "DB" : "FB",
                 (flags & 2) != 0 ? U32(data, 1) : null, (flags & 4) != 0 ? U32(data, 5) : null);
         return string.Join("/", HexOrDash(d.Author), HexOrDash(d.Family), HexOrDash(d.UserDefinedId),
                 HexOrDash(d.Version), HexOrDash(d.DatablockType), Opt(d.DbKind), HexOrDash(d.DbTypeName),
@@ -572,9 +572,9 @@ static class OracleKinds {
         return new Blobs.PresetStream(new Blobs.Preset(0, kind, 0), 0, text);
     }
 
-    private static string TextsText(Dictionary<string, string> texts) {
+    private static string TextsText(IReadOnlyDictionary<string, string> texts) {
         StringJoiner output = new StringJoiner(",");
-        foreach (KeyValuePair<string, string> t in texts.EntrySet()) {
+        foreach (KeyValuePair<string, string> t in texts) {
             output.Add(StrHex(t.GetKey()) + ":" + StrHex(t.GetValue()));
         }
         return output.ToString();
@@ -653,16 +653,16 @@ static class OracleKinds {
         Comments resolved = collector.Resolve((int) Math.Min(maxComments, int.MaxValue), maxDepth);
         StringJoiner entries = new StringJoiner(";");
         foreach (string name in resolved.Keys) {
-            entries.Add(StrHex(name) + "=" + TextsText(resolved.Languages(name)));
+            entries.Add(StrHex(name) + "=" + TextsText(resolved.GetTexts(name)));
         }
         StringJoiner languages = new StringJoiner(",");
-        foreach (string language in resolved.LanguagesPresent()) {
+        foreach (string language in resolved.Languages) {
             languages.Add(StrHex(language));
         }
         StringJoiner answers = new StringJoiner(",");
         foreach (string[] query in queries) {
             string found = query[1] == null ? resolved.Find(query[0]) : resolved.Find(query[0], query[1]);
-            answers.Add(HexOrDash(found) + "/" + TextsText(resolved.Languages(query[0])));
+            answers.Add(HexOrDash(found) + "/" + TextsText(resolved.GetTexts(query[0])));
         }
         string text = entries + "|" + languages + "|" + answers;
         return text;
@@ -1076,29 +1076,25 @@ static class OracleKinds {
             this.data = data;
         }
 
-        public void Send(byte[] bytes) {}
+        public bool Connected => true;
 
-        public byte[] Receive() {
+        public bool HasInput => true;
+
+        public Task SendAsync(byte[] bytes, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task<byte[]> ReceiveAsync(CancellationToken cancellationToken) {
             if (given) {
                 throw new EndOfStreamException();
             }
             given = true;
-            return data;
+            return Task.FromResult(data);
         }
 
-        public void SetTimeout(int millis) {}
+        public Task WaitReadableAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-        public bool WaitReadable(int millis) {
-            return true;
-        }
+        public Task<bool> FillAsync(CancellationToken cancellationToken) => Task.FromResult(true);
 
-        public bool Fill() {
-            return true;
-        }
-
-        public bool Connected() {
-            return true;
-        }
+        public Task EndAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
         public void Dispose() {}
     }

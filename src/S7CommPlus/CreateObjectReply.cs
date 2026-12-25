@@ -16,7 +16,7 @@ namespace S7CommPlus;
 ///   303: a 20-byte session challenge as a USINT array (V1 SessionKey PLCs);
 ///   299 and 305: the ServerSession role and roles.
 /// </summary>
-public sealed record CreateObjectReply(long ReturnValue, List<long> ObjectIds, byte[] ServerSessionVersion, string PublicKeyFingerprint, byte[] SessionChallenge, long? ServerSessionRole, long? ServerSessionRoles) {
+internal sealed record CreateObjectReply(long ReturnValue, List<long> ObjectIds, byte[] ServerSessionVersion, string PublicKeyFingerprint, byte[] SessionChallenge, long? ServerSessionRole, long? ServerSessionRoles) {
 
     public static CreateObjectReply Decode(byte[] payload) {
         ByteReader input = new ByteReader(payload);

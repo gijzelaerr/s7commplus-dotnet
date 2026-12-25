@@ -2,28 +2,72 @@
 
 ## Unreleased
 
-- **Security:** with `TlsOptions.CaCertificates` the PLC's certificate must also name the host or IP
-  address given to `Connect` (as a subject alternative name), as in the Python client. Before, any
-  certificate of that CA was accepted for any PLC. *Upgrade note:* a PLC whose certificate names
-  another address no longer connects this way; pin its certificate with `PinnedFingerprint` instead.
-- A wait for a subscription or alarm notification that times out no longer ends the session, and other
-  threads can read, write, and close the client while one waits.
-- `ReceiveSubscriptionNotification(null, ...)` returns a notification that was already queued.
-- A data block number outside 1 to 65535 raises `ArgumentException`. It wrapped around before:
-  a write to DB 65543 wrote to DB 7.
-- `Reconnect` and auto-reconnect legitimate again with the password given as `Options.Password`, or to
-  `Client.Authenticate` once the PLC accepted it; the new session had no password before.
-- A connect or reconnect whose password the PLC refuses closes the session; it stayed open
-  without the access that was asked for.
-- `Connect` by host name tries every address of the name; on .NET 8 on Linux it failed with a
+**This release changes the whole public API.** The protocol code is the same; every program that uses the library needs
+changes, which the tables below list.
+
+- Every operation is an async method with a `CancellationToken`, and notifications come as an `IAsyncEnumerable`. There are
+  no blocking methods and no callbacks any more.
+- Properties, `TimeSpan` and enums replace Java-style getters, milliseconds and number constants. Results are read-only.
+- The exceptions derive from `S7CommPlusException`, which is no longer an `IOException`, and none shares its name with
+  a .NET one.
+- Only the client and the types it takes and returns are public. The codecs, `Connection`, the TLS and transport classes,
+  `Explore` and `RequestOperatingState` are internal.
+- The public API has nullable annotations.
+- **Security:** TLS needs a check of the PLC's certificate. `TlsOptions` with neither `CaCertificateFile` nor
+  `CertificateFingerprint` accepted any certificate; now the client refuses it unless `AllowUntrustedCertificate` is set.
+- **Security:** with `CaCertificateFile` the PLC's certificate must also name the host or IP address the client connects to
+  (as a subject alternative name), as in the Python client. Before, any certificate of that CA was accepted for any PLC.
+  A PLC whose certificate names another address no longer connects this way; use `CertificateFingerprint`.
+- A write that the PLC refuses for some items raises `S7CommPlusWriteException`, which lists them; the methods that returned
+  a dictionary of errors return nothing.
+
+Upgrade notes, where `client` is the client:
+
+| 0.2.0 | Now |
+| --- | --- |
+| `new Client()`, `Connect(host, port, options, password, username)` | `new S7CommPlusClient(host, options)`, `ConnectAsync()` |
+| `Connection.Options`: `Timeout`, `RequestTimeout`, `ExploreTimeout`, `Tls` | `S7CommPlusClientOptions`: `ConnectTimeout`, `RequestTimeout`, `BrowseTimeout`, `Tls`, and `Port`, `Password`, `Username` |
+| `client.ConnectionType(...)`, `MaxItemsPerRequest(...)`, `MaxRequestBytes(...)`, `AutoReconnect(...)`, `AutoRefreshTags(...)` | Properties of `S7CommPlusClientOptions` |
+| `ConnectionType.HMI`, `ES`, `PG` | `ConnectionType.Hmi`, `EngineeringStation`, `ProgrammingDevice` |
+| `TlsOptions`: `CaCertificates`, `PinnedFingerprint`, `ClientCertificate` | `CaCertificateFile`, `CertificateFingerprint`, `ClientCertificateFile` and `ClientKeyFile` |
+| `Dispose()`, `Close()` | `await using`, `CloseAsync()` |
+| `Connected()`, `TlsActive()`, `SecuredSession()` | `IsConnected`, `IsTlsActive`, `IsSecuredSession` |
+| `ServerSessionRoles`, `SessionOmsVersion()`, `PeerCertificateFingerprint()` | `SessionRoles`, `OmsVersion`, `CertificateFingerprint` (hexadecimal) |
+| `DbRead`, `DbWrite`, `DbReadMulti`, `DbWriteMulti` | `ReadDbAsync`, `WriteDbAsync` |
+| `Client.DbRange`, `Client.DbChunk` | `DbRange`, `DbWrite` |
+| `ReadArea(rid, ...)`, `WriteArea(rid, ...)` | `ReadAreaAsync(PlcArea, ...)`, `WriteAreaAsync(PlcArea, ...)` |
+| `ReadSymbolicMulti`, `WriteSymbolicMulti` | `ReadSymbolicAsync`, `WriteSymbolicAsync` |
+| `Browse`, `ResolveTag`, `Members` | `BrowseAsync`, `GetTagAsync`, `GetMembersAsync` |
+| `RefreshCachesIfProgramChanged`, `InvalidateTagCatalog` | `RefreshTagsIfProgramChangedAsync`, `InvalidateTags` |
+| `ReadTag(s)`, `WriteTag(s)`, `ReadValue(s)`, `WriteValue(s)` | The same with `Async` |
+| `Tag`: `Softdatatype`, `OptAddress`, `OptBitOffset`, `NonoptAddress`, `NonoptBitOffset` | `DataTypeId`, `OptimizedOffset`, `OptimizedBitOffset`, `StandardOffset`, `StandardBitOffset` |
+| `ProgramObjects`, `ListDatablocks`, `BlockProperties(..., "FB")` | `GetProgramObjectsAsync`, `GetDataBlocksAsync`, `GetBlockPropertiesAsync(..., BlockType.FunctionBlock)` |
+| `ExploreXml`, `GetComments`, `Blobs.LoadDictionaries` | `ReadObjectXmlAsync`, `GetCommentsAsync`, `S7CommPlusClient.LoadZlibDictionaries` |
+| `Comments`: `Languages(name)`, `LanguagesPresent()` | `GetTexts(name)`, `Languages` |
+| `CreateSubscription`, `SubscribeTags`, `CreateSubscriptions`, `DeleteSubscription` | `SubscribeAsync`, `SubscribeManyAsync`, `UnsubscribeAsync` |
+| `ReceiveSubscriptionNotification(id, ms)`, `AddSubscriptionCallback` | `ReceiveNotificationAsync(id, TimeSpan)`, `ReadNotificationsAsync` |
+| `CreateAlarmSubscription`, `DeleteAlarmSubscription`, `ReceiveAlarmNotification` | `SubscribeAlarmsAsync`, `UnsubscribeAlarmsAsync`, `ReceiveAlarmNotificationAsync` or `ReadAlarmNotificationsAsync` |
+| `ReadAlarms`, `Resubscribe`, `Reconnect`, `Authenticate` | `GetAlarmsAsync`, `ResubscribeAsync`, `ReconnectAsync`, `AuthenticateAsync` |
+| `GetCpuState()` with `"RUN"`, `SetPlcOperatingState(PlcInfo.STOP, ms)` | `GetCpuStateAsync` with `CpuState.Run`, `StopCpuAsync` and `StartCpuAsync` |
+| `ReadIdentification`, `GetPlcTime`, `SetPlcTime` | `GetIdentificationAsync`, `GetClockAsync`, `SetClockAsync` |
+| `S7CommPlusException.TimeoutException` and the other nested exceptions | `S7CommPlusTimeoutException` and so on |
+
+Fixes:
+
+- A wait for a subscription or alarm notification that times out no longer ends the session, and others can read, write and
+  close the client while one waits.
+- A data block number outside 1 to 65535 raises `ArgumentException`. It wrapped around before: a write to DB 65543 wrote to
+  DB 7.
+- A reconnect legitimates again with the password that was last accepted; the new session had no password before.
+- A connect or reconnect whose password the PLC refuses closes the session; it stayed open without the access that was
+  asked for.
+- Connecting by host name tries every address of the name; on .NET 8 on Linux it failed with a
   `PlatformNotSupportedException` when the first one did not answer.
-- A TLS session that the PLC ends raises `ConnectionLostException`, so auto-reconnect works there.
-- A reply that cannot be read or does not belong to the request closes the session, so the next call
-  reconnects or says so; before, every later request on it could fail.
-- Structs nested deeper than 64 levels raise `DecodeException` instead of ending the process with a
-  stack overflow.
-- The timeout bounds a whole reply. It restarted with every read, so a reply that trickled in could
-  hold a call for minutes.
+- A TLS session that the PLC ends raises `S7CommPlusConnectionLostException`, so auto-reconnect works there.
+- A reply that cannot be read or does not belong to the request closes the session, so the next call reconnects or says so;
+  before, every later request on it could fail.
+- Structures nested deeper than 64 levels raise an exception instead of ending the process with a stack overflow.
+- The timeout bounds a whole reply. It restarted with every read, so a reply that trickled in could hold a call for minutes.
 
 ## 0.2.0 (2026-12-23)
 
