@@ -99,6 +99,7 @@ S7CommPlusClientOptions SessionOptions()
         Port = port,
         ConnectTimeout = TimeSpan.FromSeconds(2),
         RequestTimeout = TimeSpan.FromSeconds(0.5),
+        MaxItemsPerRequest = 1, // so that one read has several requests on their way at once
         BrowseTimeout = TimeSpan.FromSeconds(0.5),
         Tls = session[0] == "tls" ? new TlsOptions { CertificateFingerprint = session[1] } : null,
         SessionKeyKey2ForTesting = session[0] == "sessionkey" ? [.. Enumerable.Range(100, 24).Select(i => (byte)i)] : null,

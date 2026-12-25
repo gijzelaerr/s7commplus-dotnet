@@ -721,6 +721,51 @@ internal sealed class Connection {
         }
     }
 
+    /// <summary>
+    /// Sends requests of one function, up to <paramref name="parallel"/> of them before the first reply, and returns the
+    /// reply payloads in order. The PLC answers requests in the order it got them.
+    /// </summary>
+    internal async Task<List<byte[]>> SendRequestsAsync(int function, IReadOnlyList<byte[]> payloads, int integrityTail, int parallel,
+            CancellationToken cancellationToken) {
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try {
+            CheckUsable();
+            cancellationToken.ThrowIfCancellationRequested();
+            TimeSpan timeout = ReplyTimeout(function);
+            List<byte[]> replies = new(payloads.Count);
+            Queue<int> waiting = new();
+            int next = 0;
+            while (replies.Count < payloads.Count) {
+                replies.Add(await WithinAsync(timeout, "Request", async limit => {
+                    while (next < payloads.Count && waiting.Count < parallel) {
+                        waiting.Enqueue(await SendOnlyAsync(function, payloads[next++], integrityTail, limit).ConfigureAwait(false));
+                    }
+                    return await ReceiveReplyAsync(function, waiting.Dequeue(), limit).ConfigureAwait(false);
+                }, cancellationToken).ConfigureAwait(false));
+            }
+            return replies;
+        } catch (Exception) when (Connected) {
+            CloseLink();
+            throw;
+        } finally {
+            gate.Release();
+        }
+    }
+
+    private TimeSpan ReplyTimeout(int function) {
+        return function == Protocol.Function.EXPLORE ? options.BrowseTimeout : options.RequestTimeout;
+    }
+
+    /// <summary>Sends a request and returns its sequence number.</summary>
+    private async Task<int> SendOnlyAsync(int function, byte[] payload, int integrityTail, CancellationToken cancellationToken) {
+        int seq = NextSequence();
+        int flags = sessionKey != null || Protocol.Function.UsesFlags34(function) ? 0x34 : 0x36;
+        byte[] frame = RequestFrame(EncodeRequest(function, seq, flags, payload, integrityTail));
+        await link!.SendAsync(frame, cancellationToken).ConfigureAwait(false);
+        CountRequest(function);
+        return seq;
+    }
+
     private void CheckUsable() {
         if (renewalFailure is S7CommPlusException failure) {
             throw new S7CommPlusConnectionLostException(failure.Message, failure);
@@ -756,14 +801,9 @@ internal sealed class Connection {
     private async Task<byte[]> SendLockedAsync(int function, byte[] payload, int integrityTail, CancellationToken cancellationToken) {
         CheckUsable();
         cancellationToken.ThrowIfCancellationRequested();
-        int seq = NextSequence();
-        int flags = sessionKey != null || Protocol.Function.UsesFlags34(function) ? 0x34 : 0x36;
-        byte[] frame = RequestFrame(EncodeRequest(function, seq, flags, payload, integrityTail));
-        TimeSpan timeout = function == Protocol.Function.EXPLORE ? options.BrowseTimeout : options.RequestTimeout;
         try {
-            return await WithinAsync(timeout, "Request", async limit => {
-                await link!.SendAsync(frame, limit).ConfigureAwait(false);
-                CountRequest(function);
+            return await WithinAsync(ReplyTimeout(function), "Request", async limit => {
+                int seq = await SendOnlyAsync(function, payload, integrityTail, limit).ConfigureAwait(false);
                 return await ReceiveReplyAsync(function, seq, limit).ConfigureAwait(false);
             }, cancellationToken).ConfigureAwait(false);
         } catch (Exception) {

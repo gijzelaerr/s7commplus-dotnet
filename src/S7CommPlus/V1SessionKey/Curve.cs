@@ -14,51 +14,49 @@ static class Curve {
     internal static readonly BigInteger B = new BigInteger("1449645187308234845829387212745771000333948893775");
     internal static readonly BigInteger GENERATOR_X = new BigInteger("714668573965719583546219668104776227916546378894");
     internal static readonly BigInteger SCALAR_MASK = new BigInteger("1420962935476778860636191118003057742366462993480");
-    private static readonly BigInteger TWO = BigInteger.Two;
-    private static readonly BigInteger FOUR = BigInteger.ValueOf(4);
-    private static readonly BigInteger EIGHT = BigInteger.ValueOf(8);
+    private static readonly Field160 FourB = Field160.From(B.ShiftLeft(2).Mod(P));
 
-
-    private static BigInteger[] Dbl(BigInteger x, BigInteger z) {
-        BigInteger xx = x.Multiply(x).Mod(P);
-        BigInteger zz = z.Multiply(z).Mod(P);
-        BigInteger first = xx.Subtract(A.Multiply(zz)).Pow(2).Subtract(EIGHT.Multiply(B).Multiply(x).Multiply(z).Multiply(zz));
-        BigInteger second = FOUR.Multiply(z).Multiply(x.Multiply(xx).Add(A.Multiply(x).Multiply(zz)).Add(B.Multiply(z).Multiply(zz)));
-        return new BigInteger[] {first, second};
+    private static (Field160 X, Field160 Z) Dbl(in Field160 x, in Field160 z) {
+        Field160 xx = x * x;
+        Field160 zz = z * z;
+        Field160 xz = x * z;
+        Field160 sum = xx + zz; // A is -1
+        Field160 fourBzz = FourB * zz;
+        Field160 first = sum * sum - (fourBzz + fourBzz) * xz;
+        Field160 half = xz * (xx - zz);
+        half += half;
+        return (first, half + half + fourBzz * zz);
     }
 
-    private static BigInteger[] Add(BigInteger x1, BigInteger z1, BigInteger x2, BigInteger z2, BigInteger difference) {
-        BigInteger cross = x1.Multiply(z2).Subtract(x2.Multiply(z1));
-        BigInteger z1z2 = z1.Multiply(z2);
-        BigInteger first = TWO.Multiply(x1.Multiply(z2).Add(x2.Multiply(z1))).Multiply(x1.Multiply(x2).Add(A.Multiply(z1z2)))
-                .Add(FOUR.Multiply(B).Multiply(z1z2.Pow(2)))
-                .Subtract(difference.Multiply(cross).Multiply(cross));
-        return new BigInteger[] {first, cross.Multiply(cross)};
+    private static (Field160 X, Field160 Z) Add(in Field160 x1, in Field160 z1, in Field160 x2, in Field160 z2, in Field160 difference) {
+        Field160 a = x1 * z2;
+        Field160 b = x2 * z1;
+        Field160 z1z2 = z1 * z2;
+        Field160 cross = a - b;
+        Field160 crossSquared = cross * cross;
+        Field160 half = (a + b) * (x1 * x2 - z1z2); // A is -1
+        return (half + half + FourB * (z1z2 * z1z2) - difference * crossSquared, crossSquared);
     }
 
     internal static BigInteger XMultiply(BigInteger scalar, BigInteger x) {
         if (scalar.SignValue < 0) {
             throw new ArgumentException("scalar must be non-negative");
         }
-        x = x.Mod(P);
-        BigInteger[] low = {BigInteger.One, BigInteger.Zero};
-        BigInteger[] high = {x, BigInteger.One};
+        Field160 affine = Field160.From(x.Mod(P));
+        var low = (X: Field160.One, Z: Field160.Zero);
+        var high = (X: affine, Z: Field160.One);
         for (int bit = scalar.BitLength - 1; bit >= 0; bit--) {
-            BigInteger[] total = Add(low[0], low[1], high[0], high[1], x);
+            var total = Add(low.X, low.Z, high.X, high.Z, affine);
             if (scalar.TestBit(bit)) {
                 low = total;
-                high = Dbl(high[0], high[1]);
+                high = Dbl(high.X, high.Z);
             } else {
                 high = total;
-                low = Dbl(low[0], low[1]);
+                low = Dbl(low.X, low.Z);
             }
-            low = new BigInteger[] {low[0].Mod(P), low[1].Mod(P)};
-            high = new BigInteger[] {high[0].Mod(P), high[1].Mod(P)};
         }
-        if (low[1].SignValue == 0) {
-            return BigInteger.Zero;
-        }
-        return low[0].Multiply(low[1].Mod(P).ModInverse(P)).Mod(P);
+        BigInteger z = low.Z.ToBigInteger();
+        return z.SignValue == 0 ? BigInteger.Zero : low.X.ToBigInteger().Multiply(z.ModInverse(P)).Mod(P);
     }
 
     internal static BigInteger LadderScalar(byte[] random) {
