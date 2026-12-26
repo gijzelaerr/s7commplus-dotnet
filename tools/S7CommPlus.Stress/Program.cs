@@ -70,7 +70,9 @@ async Task ReadItemsAsync()
     }
     for (var i = 0; i < items.Count; i++)
     {
-        Compare(got[i] ?? [], written.AsSpan(items[i].Start - start, items[i].Length));
+        // A damaged reply can say that the PLC could not read an item: an error, not a value of the wrong size.
+        var value = got[i] ?? throw new S7CommPlusException($"The PLC could not read item {i + 1}");
+        Compare(value, written.AsSpan(items[i].Start - start, items[i].Length));
     }
 }
 
