@@ -337,7 +337,7 @@ internal sealed class Connection {
     private async Task<bool> CreateSessionAsync(CancellationToken cancellationToken) {
         int seq = NextSequence();
         byte[] request = ByteWriter.Concat(RequestHeader(Protocol.Function.CREATE_OBJECT, seq,
-                Protocol.Ids.OBJECT_NULL_SERVER_SESSION, 0x36), Requests.CreateObjectPayload());
+                Protocol.Ids.OBJECT_NULL_SERVER_SESSION, 0x36), Requests.CreateObjectPayload(options.SessionRole));
         await link!.SendAsync(Frame(Protocol.V1, request), cancellationToken).ConfigureAwait(false);
         FrameReader.Message reply = await reader!.ReadAsync(null, cancellationToken).ConfigureAwait(false);
         byte[] data = reply.Data;

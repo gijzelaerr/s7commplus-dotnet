@@ -10,6 +10,12 @@ public sealed class S7CommPlusClientOptions {
     /// <summary>What the client says it is (an HMI).</summary>
     public ConnectionType ConnectionType { get; init; } = ConnectionType.Hmi;
 
+    /// <summary>
+    /// The ServerSession.Role to ask the PLC for (none). 2 is what an HMI sends; 1 is what TIA Portal sends, and
+    /// with it an S7-1200 was reported to refuse the client while TIA Portal is online.
+    /// </summary>
+    public uint? SessionRole { get; init; }
+
     /// <summary>How long each step of the connect may take: TCP, the TLS handshake, the session (5 s).</summary>
     public TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromSeconds(5);
 

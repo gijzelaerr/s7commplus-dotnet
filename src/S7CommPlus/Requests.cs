@@ -196,9 +196,11 @@ internal static class Requests {
                 .Bytes(data).ToByteArray();
     }
 
-    /// <summary>The CreateObject payload of the NullServerSession (s7commplus <c>_encode_create_object</c>).</summary>
-    public static byte[] CreateObjectPayload() {
+    /// <summary>The CreateObject payload of the NullServerSession (s7commplus <c>_encode_create_object</c>); no role is sent when it is null.</summary>
+    public static byte[] CreateObjectPayload(uint? role = null) {
         string client = "s7commplus";
+        byte[] roleAttribute = role is not uint value ? []
+                : new ByteWriter().U8(Protocol.Element.ATTRIBUTE).VlqU32(299).U8(0).U8(DataType.UDINT).VlqU32(value).ToByteArray();
         return new ByteWriter().U32(Protocol.Ids.OBJECT_SERVER_SESSION_CONTAINER).U8(0).U8(DataType.UDINT).VlqU32(0).U32(0)
                 .U8(Protocol.Element.START_OF_OBJECT).U32(Protocol.Ids.GET_NEW_RID_ON_SERVER)
                 .VlqU32(Protocol.Ids.CLASS_SERVER_SESSION).VlqU32(0).VlqU32(0)
@@ -207,7 +209,7 @@ internal static class Requests {
                 .Bytes(WstringAttribute(296, client))
                 .Bytes(WstringAttribute(297, ""))
                 .Bytes(WstringAttribute(298, client))
-                .U8(Protocol.Element.ATTRIBUTE).VlqU32(299).U8(0).U8(DataType.UDINT).VlqU32(1)
+                .Bytes(roleAttribute)
                 .U8(Protocol.Element.ATTRIBUTE).VlqU32(Protocol.Ids.SERVER_SESSION_CLIENT_RID).U8(0).U8(DataType.RID)
                 .U32(0x80c3c901L)
                 .Bytes(WstringAttribute(301, ""))

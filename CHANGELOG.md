@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The client asks the PLC for no ServerSession.Role. It asked for role 1, which TIA Portal uses, and
+  an S7-1200 was reported to refuse one of the two while the other is connected
+  (gijzelaerr/s7commplus-python#11). `S7CommPlusClientOptions.SessionRole` asks for a role; 1 is the old behaviour.
+
 ## 0.3.0 (2026-12-25)
 
 **This release changes the whole public API.** The protocol code is the same; every program that uses the library needs
