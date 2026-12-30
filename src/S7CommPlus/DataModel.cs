@@ -194,7 +194,7 @@ public enum CpuState {
     Stop,
 }
 
-/// <summary>What the CPU reports about itself. A property is null when the PLC refused to tell.</summary>
+/// <summary>What the CPU reports about itself. A property is null when the PLC refused to tell or left the record empty.</summary>
 /// <param name="OrderNumber">The order number, such as <c>6ES7 512-1SK01-0AB0</c>.</param>
 /// <param name="SerialNumber">The serial number.</param>
 /// <param name="HardwareRevision">The hardware revision.</param>
