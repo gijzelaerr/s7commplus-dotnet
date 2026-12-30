@@ -38,4 +38,17 @@ public class PlcInfoTest {
         Assert.Equal("UNKNOWN", PlcInfo.ParseCpuState(ByteWriter.Unhex("00a3bf0000030001")));
         Assert.Equal("UNKNOWN", PlcInfo.ParseCpuState(new byte[0]));
     }
+
+    /// <summary>The replies of a CPU 1214C (firmware V4.7.3) with no project loaded (gijzelaerr/s7commplus-python#352).</summary>
+    [Fact]
+    public void EmptyRecordsLeaveTheirFieldsNull() {
+        Dictionary<long, byte[]> replies = new() {
+            [PlcInfo.IM1_DATA] = ByteWriter.Unhex("0000001400000900000000"),
+            [PlcInfo.IM2_DATA] = ByteWriter.Unhex("0000001400000b00000000"),
+            [PlcInfo.IM3_DATA] = ByteWriter.Unhex("0000001400000d00000000"),
+        };
+        Assert.Equal(new PlcInfo.Identification(null, null, null, null, null, null, null, null, null), PlcInfo.DecodeIdentification(replies));
+        Dictionary<long, byte[]> im0 = new() {[PlcInfo.IM0_DATA] = replies[PlcInfo.IM1_DATA]};
+        Assert.Throws<S7CommPlusException>(() => PlcInfo.DecodeIdentification(im0));
+    }
 }

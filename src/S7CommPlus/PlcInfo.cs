@@ -208,7 +208,8 @@ internal static class PlcInfo {
         }
     }
 
-    /// <summary>Decodes the replies to <c>IdentificationReads</c>, keyed the same way; a refused read leaves its fields null.</summary>
+    /// <summary>Decodes the replies to <c>IdentificationReads</c>, keyed the same way; a refused read or an empty I&amp;M1 to I&amp;M3
+    /// record, which a CPU with no project loaded returns, leaves its fields null.</summary>
     public static Identification DecodeIdentification(Dictionary<long, byte[]> replies) {
         Dictionary<long, byte[]> records = new();
         string moduleName = null;
@@ -229,6 +230,8 @@ internal static class PlcInfo {
                 moduleName = J.NewString(v.Value, Encoding.UTF8);
             } else if (v.Datatype != DataType.BLOB) {
                 throw new S7CommPlusException(J.Format("Malformed identification reply: expected the %s as a BLOB, got datatype 0x%02X", what, v.Datatype));
+            } else if (v.Value.Length == 0 && e.GetKey() != IM0_DATA) {
+                LOG.Info("The " + what + " is empty");
             } else {
                 records.Put(e.GetKey(), v.Value);
             }
