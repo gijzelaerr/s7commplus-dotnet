@@ -235,15 +235,16 @@ internal static class Replies {
                     offset += 4;
                     Vlq.Decoded classId = Vlq.DecodeUInt32(reply, offset);
                     offset += classId.Consumed;
+                    Vlq.Decoded classFlags = Vlq.DecodeUInt32(reply, offset);
+                    offset += classFlags.Consumed;
                     offset += Vlq.DecodeUInt32(reply, offset).Consumed;
-                    offset += Vlq.DecodeUInt32(reply, offset).Consumed;
-                    stack.Push(new object[] {rid, classId.Value, "", null, null, false, false});
+                    stack.Push(new object[] {rid, classId.Value, "", null, null, false, false, classFlags.Value});
                 } else if (tag == Protocol.Element.TERMINATING_OBJECT) {
                     offset++;
                     if (stack.Count != 0) {
                         object[] o = stack.Pop();
                         objects.Add(new ProgramObjectEntry((long) o[0], (long) o[1], (string) o[2], (long?) o[3], (long?) o[4],
-                                (bool) o[5], (bool) o[6]));
+                                (bool) o[5], (bool) o[6], (long) o[7]));
                     }
                 } else if (tag == Protocol.Element.ATTRIBUTE) {
                     offset++;

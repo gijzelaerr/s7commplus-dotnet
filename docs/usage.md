@@ -146,6 +146,20 @@ The client remembers the addresses that a browse found. After a download to the 
 `RefreshTagsIfProgramChangedAsync` before writing by name. With the option `AutoRefreshTags` the client does that by itself
 when a name is unknown or a read fails, but not for a write.
 
+`Tag.Retain`, `Accessible`, `Writable` and `Visible` have what TIA Portal's block editor shows for a tag.
+
+### Snapshots
+
+```csharp
+DataBlockSnapshot snapshot = await client.TakeSnapshotAsync(1); // every value of DB1
+await client.LoadSnapshotAsync(snapshot);                       // writes them back, over every value of the block
+await client.ResetToStartValuesAsync(1);
+```
+
+Loading and resetting need a client with the option `SessionRole = 1`. A CPU 1511-1 PN (V2.9.9) and a CPU 1512SP F-1 PN
+(V4.1.6) accept them so, a CPU 1211C (V4.7) does not. A part of a block that does not fit in one request is refused before
+anything is written.
+
 ### Program information
 
 ```csharp
@@ -154,7 +168,11 @@ BlockProperties props = await client.GetBlockPropertiesAsync("Motor"); // sizes,
 BlockProperties main = await client.GetBlockPropertiesAsync(1, BlockType.OrganizationBlock);
 Comments comments = await client.GetCommentsAsync();
 string? text = comments.Find("Motor.Speed", "en-US"); // TIA Portal comments, per language
+uint id = await client.FindBlockAsync("Main", BlockType.OrganizationBlock); // its object id
+ProgramStructure structure = await client.GetProgramStructureAsync(); // blocks and tag tables with their folders (experimental)
 ```
+
+`ProgramObject` and `BlockProperties` say with `BlockType` and `IsFailsafe` what kind of block it is.
 
 Comments and block interface descriptions arrive zlib-compressed against Siemens preset
 dictionaries. Those dictionaries come from thomas-v2/S7CommPlusDriver under the LGPL-3.0, so they
@@ -202,6 +220,16 @@ await foreach (AlarmNotification n in client.ReadAlarmNotificationsAsync(stoppin
 }
 ```
 
+`alarm.Display` has the class, priority and producer of an alarm. The PLC also holds the texts of every alarm it can raise,
+its text lists and the alarm classes:
+
+```csharp
+TextLists lists = await client.GetTextListsAsync();                  // in every language of GetLanguagesAsync
+IReadOnlyList<Alarm> complete = await client.GetAlarmsAsync([1033], lists); // fills in the texts of text lists
+IReadOnlyList<ConfiguredAlarm> all = await client.GetAlarmTextsAsync();
+IReadOnlyList<AlarmClass> classes = await client.GetAlarmClassesAsync();
+```
+
 ## CPU
 
 ```csharp
@@ -210,12 +238,29 @@ CpuIdentification id = await client.GetIdentificationAsync(); // I&M data, modul
 DateTimeOffset now = await client.GetClockAsync();
 await client.SetClockAsync(DateTimeOffset.UtcNow);
 await client.StopCpuAsync(waitFor: TimeSpan.FromSeconds(5)); // and StartCpuAsync
+CycleTime cycle = await client.GetCycleTimeAsync();
+MemoryUsage memory = await client.GetMemoryUsageAsync();
+CommunicationLimits limits = await client.GetCommunicationLimitsAsync();
 ```
+
+## Traces and block watches
+
+Experimental: reading them was tested on PLCs without trace jobs, and installing them never on a PLC.
+
+```csharp
+IReadOnlyList<Trace> traces = await client.GetTracesAsync(withResults: true); // trace jobs, with their recordings
+IReadOnlyList<StoredTrace> stored = await client.GetStoredTracesAsync();      // measurements on the memory card
+```
+
+`CreateTraceAsync`, `SetTraceEnabledAsync`, `DeleteTraceAsync` and `DeleteStoredTraceAsync` change the PLC's trace jobs.
+`CreateBlockWatchAsync`, `ReceiveBlockWatchResultAsync` and `DeleteBlockWatchAsync` report the values inside a running
+block, as "Monitoring on" does in TIA Portal. What a job records is in byte strings of an unpublished format, which you take
+from a trace that TIA Portal made or from a recording of it.
 
 ## Reconnecting
 
 `ReconnectAsync` opens a new session with the password that was last accepted, and `ResubscribeAsync` makes the data
-subscriptions of the old session again, with new ids. Alarm subscriptions must be made again.
+subscriptions of the old session again, with new ids. Alarm subscriptions and block watches must be made again.
 
 With the option `AutoReconnect`, a read that finds the connection lost connects again and runs once more, unless
 subscriptions depend on the session. A write is never repeated, as the lost one may have reached the PLC.

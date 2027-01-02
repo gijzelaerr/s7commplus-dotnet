@@ -291,6 +291,15 @@ internal static class TypeInfoTree {
         }
     }
 
+    /// <summary>The members of a type from its vartype and varname lists, each from its first block on.</summary>
+    internal static PObject TypeOf(long relationId, byte[] vartypes, byte[] varnames) {
+        return new PObject {
+            relationId = relationId,
+            vartypes = ParseVartypeList(new Cursor(vartypes, 0)),
+            varnames = ParseVarnameList(new Cursor(varnames, 0)),
+        };
+    }
+
     private static List<string> ParseVarnameList(Cursor input) {
         List<string> names = new();
         while (true) {
@@ -664,13 +673,14 @@ internal static class TypeInfoTree {
         return result;
     }
 
-    private sealed record Frame(Node Node, string Names, string AccessIds, long Opt, long Nonopt, List<ArrayDimension> Dims) {}
+    private sealed record Frame(Node Node, string Names, string AccessIds, long Opt, long Nonopt, List<ArrayDimension> Dims,
+            VartypeElement Declared) {}
 
     private static void Walk(Node start, string names0, string ids0, long opt0, long nonopt0, List<ArrayDimension> dims0,
             List<Tag> result) {
         // Iterative depth-first walk in child order, so a deep tree cannot overflow the stack.
         LinkedList<Frame> stack = new();
-        stack.Push(new Frame(start, names0, ids0, opt0, nonopt0, dims0));
+        stack.Push(new Frame(start, names0, ids0, opt0, nonopt0, dims0, null));
         while (stack.Count != 0) {
             Frame f = stack.Pop();
             Node node = f.Node;
@@ -700,6 +710,7 @@ internal static class TypeInfoTree {
                 dims = new(dims);
                 dims.AddAll(ArrayDimensions(node.vte));
             }
+            VartypeElement declared = f.Declared ?? node.vte; // the block's own member
             long opt = f.Opt;
             long nonopt = f.Nonopt;
             if (node.children.Count != 0) {
@@ -721,7 +732,7 @@ internal static class TypeInfoTree {
                         childOpt += child.arrayOffsetOpt;
                         childNonopt += child.arrayOffsetNonopt;
                     }
-                    stack.Push(new Frame(child, names, ids, childOpt, childNonopt, dims));
+                    stack.Push(new Frame(child, names, ids, childOpt, childNonopt, dims, declared));
                 }
                 continue;
             }
@@ -753,7 +764,9 @@ internal static class TypeInfoTree {
                 nonoptBit = node.arrayBitOffsetNonopt;
             }
             result.Add(new Tag(names, ids, node.softdatatype, optAddress, optBit, nonoptAddress, (int) nonoptBit,
-                    vte == null ? 0 : (uint) vte.symbolCrc, dims, vte == null ? 0 : vte.offsetInfo.unspecified1));
+                    vte == null ? 0 : (uint) vte.symbolCrc, dims, vte == null ? 0 : vte.offsetInfo.unspecified1) {
+                DeclaredFlags = declared == null ? (0, 0) : (declared.attributeFlags, declared.bitOffsetFlags),
+            });
         }
     }
 }

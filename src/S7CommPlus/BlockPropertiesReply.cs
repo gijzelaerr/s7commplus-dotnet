@@ -15,7 +15,7 @@ namespace S7CommPlus;
 /// this port is checked against s7commplus on replies captured from a CPU 1512SP F-1 PN FW V1.8.4
 /// and against the emulator.
 /// </summary>
-internal sealed record BlockPropertiesReply(string Name, long? Number, long? Language, long? LoadMemory, long? WorkMemory, long? BlockModifiedNs, long? InterfaceModifiedNs, long? DataModifiedNs, long? LastLoadedNs, Dictionary<string, string> Title, Dictionary<string, string> Comment, string Author, string Family, string UserDefinedId, string Version, string BlockType, string DbKind, string DbTypeName, long? DbTypeNumber, string DatablockType, long? TypeInfoRid) {
+internal sealed record BlockPropertiesReply(string Name, long? Number, long? Language, long? LoadMemory, long? WorkMemory, long? BlockModifiedNs, long? InterfaceModifiedNs, long? DataModifiedNs, long? LastLoadedNs, Dictionary<string, string> Title, Dictionary<string, string> Comment, string Author, string Family, string UserDefinedId, string Version, string BlockType, string DbKind, string DbTypeName, long? DbTypeNumber, string DatablockType, long? TypeInfoRid, bool IsFailsafe = false) {
 
     private static readonly Logger LOG = Logger.GetLogger(typeof(BlockPropertiesReply));
 
@@ -43,7 +43,21 @@ internal sealed record BlockPropertiesReply(string Name, long? Number, long? Lan
         [Protocol.Ids.DB_CLASS_RID] = "DB", [Protocol.Ids.TECHNOLOGY_OBJECT_CLASS_RID] = "DB", [2578L] = "FB", [2579L] = "FC",
         [2640L] = "OB", // a cyclic-interrupt OB, unverified
         [2647L] = "OB", // a program-cycle OB
+        [4637L] = "OB", [4639L] = "OB", // MC_Servo and MC_Interpolator
     };
+
+    /// <summary>The flag of the class of a block of a safety program.</summary>
+    internal const long FAILSAFE_CLASS_FLAG = 0x40000000L;
+
+    /// <summary>
+    /// The type of a block, or null for an object that is none. A system function block or function has the class of an
+    /// FB or FC and a RelationId in an area of its own.
+    /// </summary>
+    internal static string BlockTypeOf(long classId, long rid) {
+        string type = BLOCK_TYPES.Get(classId);
+        bool system = type == "FB" && rid >>> 16 == 0x8a20 || type == "FC" && rid >>> 16 == 0x8a21;
+        return system ? "S" + type : type;
+    }
 
     // Language tags of the Windows LCIDs a TIA project is most likely to use ([MS-LCID]).
     private static readonly Dictionary<int, string> LANGUAGE_TAGS = new();
@@ -116,7 +130,7 @@ internal sealed record BlockPropertiesReply(string Name, long? Number, long? Lan
     /// <summary>Where an attribute's PValue starts, and its header.</summary>
     private sealed record Found(int Flags, int Datatype, int Offset) {}
 
-    private sealed record ObjectAttributes(long ClassId, Dictionary<long, Found> Attributes) {}
+    private sealed record ObjectAttributes(long ClassId, long ClassFlags, Dictionary<long, Found> Attributes) {}
 
     private const int SCALAR = 0x00;
     private const int SPARSE = 0x40;
@@ -151,7 +165,7 @@ internal sealed record BlockPropertiesReply(string Name, long? Number, long? Lan
         ObjectAttributes obj = FindObjectAttributes(reply, relationId);
         Dictionary<long, Found> a = obj.Attributes;
         XmlDocument? identEs = ParseIdentEs(reply, a.Get(BLOCK_IDENT_ES));
-        string BlockType = BLOCK_TYPES.Get(obj.ClassId);
+        string BlockType = BlockTypeOf(obj.ClassId, relationId);
         long? Number = Unsigned(reply, a.Get(Protocol.Ids.BLOCK_BLOCK_NUMBER));
         long? TypeInfoRid = Rid(reply, a.Get(DB_TYPE_INFO_RID));
         IdentEs details = DecodeIdentEs(identEs, BlockType, TypeInfoRid, Number);
@@ -176,7 +190,8 @@ internal sealed record BlockPropertiesReply(string Name, long? Number, long? Lan
                 details.DbTypeName,
                 details.DbTypeNumber,
                 details.DatablockType,
-                TypeInfoRid);
+                TypeInfoRid,
+                (obj.ClassFlags & FAILSAFE_CLASS_FLAG) != 0);
     }
 
     internal static string DatablockKind(Dictionary<string, string> datablock, long? TypeInfoRid, long? Number) {
@@ -276,16 +291,16 @@ internal sealed record BlockPropertiesReply(string Name, long? Number, long? Lan
             offset = start + 5;
             Vlq.Decoded classId = Vlq.DecodeUInt32(reply, offset);
             offset += classId.Consumed;
-            for (int i = 0; i < 2; i++) { // ClassFlags, AttributeId
-                offset += Vlq.DecodeUInt32(reply, offset).Consumed;
-            }
+            Vlq.Decoded classFlags = Vlq.DecodeUInt32(reply, offset);
+            offset += classFlags.Consumed;
+            offset += Vlq.DecodeUInt32(reply, offset).Consumed; // AttributeId
             while (true) {
                 if (offset >= reply.Length) {
                     throw new S7CommPlusException(J.Format("EXPLORE reply ends inside object 0x%08X", relationId));
                 }
                 int tag = reply[offset] & 0xff;
                 if (tag == Protocol.Element.TERMINATING_OBJECT) {
-                    return new ObjectAttributes(classId.Value, attributes);
+                    return new ObjectAttributes(classId.Value, classFlags.Value, attributes);
                 }
                 if (tag == Protocol.Element.ATTRIBUTE) {
                     Vlq.Decoded attribute = Vlq.DecodeUInt32(reply, offset + 1);
@@ -300,7 +315,7 @@ internal sealed record BlockPropertiesReply(string Name, long? Number, long? Lan
                         LOG.Warning(J.Format(
                                 "Block properties of 0x%08X are partial: attribute %d has flags 0x%02X and datatype 0x%02X",
                                 relationId, attribute.Value, flags, datatype));
-                        return new ObjectAttributes(classId.Value, attributes);
+                        return new ObjectAttributes(classId.Value, classFlags.Value, attributes);
                     }
                     RawValues.Decoded value;
                     try {
@@ -320,7 +335,7 @@ internal sealed record BlockPropertiesReply(string Name, long? Number, long? Lan
                         // an object inside the block that cannot be read hides the rest of the block
                         LOG.Warning(J.Format("Block properties of 0x%08X are partial: an object inside it is unreadable: %s",
                                 relationId, e.Message));
-                        return new ObjectAttributes(classId.Value, attributes);
+                        return new ObjectAttributes(classId.Value, classFlags.Value, attributes);
                     }
                 } else {
                     offset++; // an element this parser does not read

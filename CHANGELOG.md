@@ -7,6 +7,24 @@
   (gijzelaerr/s7commplus-python#11). `S7CommPlusClientOptions.SessionRole` asks for a role; 1 is the old behaviour.
 - `GetIdentificationAsync` works on a CPU with no project loaded. Such a CPU answers the I&M1 to I&M3 reads with empty
   records, which was an error; their fields are now null (gijzelaerr/s7commplus-python#352).
+- New, as in s7commplus-python (gijzelaerr/s7commplus-python#357 to #365):
+  - `Tag.Retain`, `Accessible`, `Writable` and `Visible` say whether a tag is retentive and what an HMI may do with it,
+    `ProgramObject` and `BlockProperties` have `BlockType` (with SFB and SFC) and `IsFailsafe`, and `FindBlockAsync` finds a
+    block by type and name or number.
+  - `GetCycleTimeAsync`, `GetMemoryUsageAsync` and `GetCommunicationLimitsAsync`.
+  - `TakeSnapshotAsync` reads every value of a data block at once; `LoadSnapshotAsync` and `ResetToStartValuesAsync` write a
+    snapshot or the start values back. They need the option `SessionRole` 1, and no S7-1200 is known to accept them.
+  - `GetTextListsAsync`, `GetLanguagesAsync`, `GetAlarmTextsAsync` and `GetAlarmClassesAsync` read the texts the PLC holds,
+    `Alarm.Display` the class and priority of an alarm. `GetAlarmsAsync` and the alarm notifications take the text lists to
+    fill in their texts.
+  - `GetProgramStructureAsync` reads the folders the blocks are in.
+  - `GetTracesAsync`, `GetStoredTracesAsync`, `CreateTraceAsync`, `SetTraceEnabledAsync`, `DeleteTraceAsync` and
+    `DeleteStoredTraceAsync`, and `CreateBlockWatchAsync`, `ReceiveBlockWatchResultAsync` and `DeleteBlockWatchAsync`.
+    Installing jobs was never run on a PLC.
+- Alarm texts of system diagnostics alarms, such as `@3W%d@`, are filled in, and `%x` shows a negative integer as the
+  unsigned number of its bytes.
+- An array with the flags 0x20 is read, as an S7-1500 sends its project languages.
+- A negative SINT attribute of an object is read as negative.
 
 ## 0.3.0 (2026-12-25)
 

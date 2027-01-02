@@ -89,7 +89,8 @@ public class EmulatorTest {
         /// <summary>Options for this emulator, or for a relay to it on another port.</summary>
         internal S7CommPlusClientOptions Options(string? password = null, string? username = null, int? port = null,
                 bool autoReconnect = false, TimeSpan? autoReconnectMinInterval = null, bool autoRefreshTags = false,
-                TimeSpan? requestTimeout = null, int maxRequestBytes = 1000, int maxItemsPerRequest = 20, TlsOptions? tls = null) {
+                TimeSpan? requestTimeout = null, int maxRequestBytes = 1000, int maxItemsPerRequest = 20, TlsOptions? tls = null,
+                uint? sessionRole = null) {
             return new S7CommPlusClientOptions {
                 Port = port ?? this.port,
                 Password = password,
@@ -103,6 +104,7 @@ public class EmulatorTest {
                 AutoRefreshTags = autoRefreshTags,
                 MaxRequestBytes = maxRequestBytes,
                 MaxItemsPerRequest = maxItemsPerRequest,
+                SessionRole = sessionRole,
             };
         }
 
@@ -403,6 +405,200 @@ public class EmulatorTest {
         await Assert.ThrowsAnyAsync<S7CommPlusReturnValueException>(() => client.GetBlockPropertiesAsync(999));
     }
 
+    // The key of an S7-1200: with one of an S7-1500 the emulator puts the IntegrityId of a DeleteObject
+    // reply before the ReturnValue, which a CPU 1512SP F-1 PN does not (s7commplus _integrity_id_follows_body).
+    public static TheoryData<string> Sessions => new() {"", "--sessionkey 01:BD426B091F08731A", "--version 2 --tls"};
+
+    private static Emulator SessionEmulator(string arguments) {
+        return new Emulator([.. arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries), "--browse"]);
+    }
+
+    private static string Row(params object?[] fields) {
+        return string.Join("\t", fields.Select(field => field switch {
+            null => "-",
+            byte[] bytes => bytes.Length == 0 ? "-" : ByteWriter.Hex(bytes),
+            bool flag => flag ? "yes" : "no",
+            _ => field.ToString()!.Replace("\\", "\\\\").Replace("\t", "\\t").Replace("\n", "\\n").Replace("\r", "\\r"),
+        }));
+    }
+
+    private static IEnumerable<string> Fields(params (string Name, object? Value)[] fields) {
+        return fields.Where(field => field.Value != null)
+                .Select(field => field.Name + " " + (field.Value is TimeSpan time ? time.Ticks * 100 : field.Value));
+    }
+
+    private static IEnumerable<string> TextListRows(TextLists lists) {
+        return lists.Names.Select(name => Row("name", name.Key, name.Value))
+                .Concat(lists.Lists.SelectMany(list => list.Texts.Select(text => Row(list.Number, list.Language, text.Key, text.Value))));
+    }
+
+    /// <summary>The lines of integration/program_info.py.</summary>
+    private static async Task<List<string>> ProgramInfo(S7CommPlusClient client) {
+        List<string> output = ["[languages]"];
+        output.AddRange((await client.GetLanguagesAsync()).Select(language => language.ToString()));
+        output.Add("[text-lists]");
+        output.AddRange(TextListRows(await client.GetTextListsAsync()));
+        output.Add("[text-lists 1033]");
+        output.AddRange(TextListRows(await client.GetTextListsAsync([1033])));
+        output.Add("[alarm-texts]");
+        foreach (ConfiguredAlarm alarm in await client.GetAlarmTextsAsync()) {
+            List<(string Kind, string Text)> texts = [("info", alarm.Texts.InfoText), ("alarm", alarm.Texts.Text)];
+            texts.AddRange(alarm.Texts.AdditionalTexts.Select((text, i) => ("additional" + (i + 1), text)));
+            output.AddRange(texts.Where(text => text.Text.Length != 0)
+                    .Select(text => Row(alarm.CpuAlarmId, alarm.Language, text.Kind, text.Text)));
+        }
+        output.Add("[alarm-classes]");
+        foreach (AlarmClass c in await client.GetAlarmClassesAsync()) {
+            output.Add(Row("class", c.Id, c.Name, c.Priority, c.Acknowledge));
+            output.AddRange(c.DisplayNames.Select(name => Row("display-name", c.Id, name.Key, name.Value)));
+            output.AddRange(c.ShortNames.Select(name => Row("short-name", c.Id, name.Key, name.Value)));
+        }
+        output.Add("[limits]");
+        CommunicationLimits limits = await client.GetCommunicationLimitsAsync();
+        output.AddRange(Fields(("tags-per-read", limits.TagsPerRead), ("tags-per-write", limits.TagsPerWrite),
+                ("subscriptions", limits.Subscriptions), ("subscriptions-free", limits.SubscriptionsFree),
+                ("subscribed-tags", limits.SubscribedTags), ("subscribed-tags-free", limits.SubscribedTagsFree),
+                ("subscription-memory", limits.SubscriptionMemory), ("subscription-memory-free", limits.SubscriptionMemoryFree)));
+        output.Add("[cycle-time]");
+        CycleTime cycle = await client.GetCycleTimeAsync();
+        output.AddRange(Fields(("current", cycle.Current), ("shortest", cycle.Shortest), ("longest", cycle.Longest),
+                ("minimum", cycle.Minimum), ("monitoring", cycle.Monitoring)));
+        output.Add("[memory-usage]");
+        MemoryUsage memory = await client.GetMemoryUsageAsync();
+        output.AddRange(new[] {("load", memory.Load), ("work", memory.Work), ("code", memory.Code), ("data", memory.Data), ("retain", memory.Retain)}
+                .Where(area => area.Item2 != null).Select(area => $"{area.Item1} {area.Item2!.Total} {area.Item2.Used}"));
+        output.Add("[program-structure]");
+        ProgramStructure structure = await client.GetProgramStructureAsync();
+        output.AddRange(structure.Blocks.Select(b => Row("block", b.RelationId, b.BlockType, b.Number, b.Name, b.Subtype, b.Language,
+                b.Modified, string.Join("/", b.Folder))));
+        output.AddRange(structure.TagTables.Select(table => Row("tag-table", table.Name, table.Modified, string.Join("/", table.Folder))));
+        output.Add("[tag-details]");
+        output.AddRange((await client.BrowseAsync()).Select(tag => Row(tag.Name, tag.Retain, tag.Accessible, tag.Writable, tag.Visible)));
+        output.Add("[snapshot 1]");
+        DataBlockSnapshot snapshot = await client.TakeSnapshotAsync(1);
+        output.AddRange([$"type-info 0x{snapshot.TypeInfoRid:X}", $"layout-stamp 0x{snapshot.LayoutStamp:X}",
+            "classic " + Row(snapshot.Classic), "retain " + Row(snapshot.Retain), "volatile " + Row(snapshot.Volatile)]);
+        output.Add("[stored-traces]");
+        output.AddRange((await client.GetStoredTracesAsync(true)).Select(t => Row($"0x{t.ObjectId:X}", t.Name, t.Activated, t.Saved,
+                t.SequenceNumber, t.BufferSize, t.Request, t.Trigger, t.Interpretation, t.Samples)));
+        output.Add("[traces]");
+        Assert.Empty(await client.GetTracesAsync(true));
+        output.Add("[alarm-messages]");
+        return output;
+    }
+
+    [SkippableFact]
+    public async Task ProgramAndCpuMatchPython() {
+        using Emulator emulator = new Emulator("--browse");
+        await using S7CommPlusClient client = await emulator.ConnectAsync();
+        List<string> theirs = RunPython("program_info.py", emulator.port.ToString());
+        foreach (string part in new[] {"languages", "text-lists", "alarm-texts", "limits", "program-structure", "stored-traces"}) {
+            Assert.False(theirs[theirs.IndexOf("[" + part + "]") + 1].StartsWith('['), "the emulator has no " + part);
+        }
+        // A TimeSpan counts in 100 ns.
+        IEnumerable<string> rounded = theirs.Select(line => Regex.Replace(line, "^((?:current|shortest|longest|minimum|monitoring) \\d+)\\d\\d$", "${1}00"));
+        TestAssert.Lines(rounded, await ProgramInfo(client), "program info");
+        Assert.Empty(await client.GetAlarmsAsync(null, await client.GetTextListsAsync()));
+    }
+
+    [SkippableTheory]
+    [MemberData(nameof(Sessions))]
+    public async Task ProgramAndCpuOnEverySession(string arguments) {
+        List<string> plain;
+        using (Emulator emulator = SessionEmulator("")) {
+            await using S7CommPlusClient client = await emulator.ConnectAsync();
+            plain = await ProgramInfo(client);
+        }
+        using (Emulator emulator = SessionEmulator(arguments)) {
+            await using S7CommPlusClient client = await emulator.ConnectAsync();
+            TestAssert.Lines(plain, await ProgramInfo(client), "program info");
+            await TraceJobs(client);
+        }
+    }
+
+    private static async Task TraceJobs(S7CommPlusClient client) {
+        TraceJob job = new("Motor", [1], [2], [3], 300);
+        uint id = await client.CreateTraceAsync(job);
+        await client.SetTraceEnabledAsync(id, false);
+        Assert.False((await client.GetTracesAsync())[0].Enabled);
+        await client.SetTraceEnabledAsync(id, true);
+        Trace trace = Assert.Single(await client.GetTracesAsync(true));
+        Assert.Equal((id, "Motor", true, true, 300UL, true),
+                (trace.ObjectId, trace.Name, trace.Enabled, trace.Permanent, trace.BufferSize, trace.IsCompleted));
+        Assert.Equal([job.Request, job.Trigger, job.Interpretation], new[] {trace.Request, trace.Trigger, trace.Interpretation});
+        Assert.Equal(new byte[] {0, 1, 2, 3}, trace.Samples);
+        Assert.Contains("has no trace", (await Assert.ThrowsAnyAsync<S7CommPlusException>(() => client.DeleteTraceAsync(1))).Message);
+        await Assert.ThrowsAnyAsync<S7CommPlusException>(() => client.DeleteStoredTraceAsync(id));
+        await client.DeleteTraceAsync(id);
+        Assert.Empty(await client.GetTracesAsync());
+        await client.DeleteStoredTraceAsync(0x71000002);
+        Assert.Empty(await client.GetStoredTracesAsync());
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => client.CreateTraceAsync(job with {Trigger = []}));
+    }
+
+    [SkippableTheory]
+    [MemberData(nameof(Sessions))]
+    public async Task BlockWatchReports(string arguments) {
+        TimeSpan wait = TimeSpan.FromSeconds(5);
+        using Emulator emulator = SessionEmulator(arguments);
+        await using S7CommPlusClient client = await emulator.ConnectAsync();
+        uint id = await client.CreateBlockWatchAsync("Watch", [1], [2]);
+        uint tags = await client.SubscribeAsync(["DB6.count"], FewCredits);
+        await client.ReceiveNotificationAsync(tags, wait);
+        for (uint number = 1; number <= 2; number++) {
+            BlockWatchResult result = await client.ReceiveBlockWatchResultAsync(id, wait);
+            Assert.Equal((id, number, true), (result.WatchId, result.SequenceNumber, result.Enabled));
+            Assert.Equal("800000010000000200000000", ByteWriter.Hex(result.Data));
+            Assert.Equal(new WatchPoint(1, true), result.WatchPointAt(0));
+            Assert.Equal(new WatchPoint(2, false), result.WatchPointAt(4));
+            Assert.Equal(new WatchPoint(0, null), result.WatchPointAt(8));
+            Assert.Throws<ArgumentOutOfRangeException>(() => result.WatchPointAt(9));
+        }
+        // A report that arrives while another subscription is waited for is kept.
+        await client.WriteValueAsync("DB6.count", 7);
+        await client.ReceiveNotificationAsync(tags, wait);
+        Assert.Equal(3U, (await client.ReceiveBlockWatchResultAsync(id, wait)).SequenceNumber);
+        await client.DeleteBlockWatchAsync(id);
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => client.ReceiveBlockWatchResultAsync(id, TimeSpan.FromMilliseconds(10)));
+        await client.UnsubscribeAsync(tags);
+        Assert.Equal(4, (await client.ReadDbAsync(1, 0, 4)).Length);
+    }
+
+    [SkippableTheory]
+    [MemberData(nameof(Sessions))]
+    public async Task SnapshotsLoadWithSessionRole1(string arguments) {
+        using Emulator emulator = SessionEmulator(arguments);
+        await using S7CommPlusClient client = await emulator.ConnectAsync();
+        DataBlockSnapshot snapshot = await client.TakeSnapshotAsync(1);
+        byte[] before = await client.ReadDbAsync(1, 0, 16);
+        await client.WriteDbAsync(1, 0, new byte[] {0xa1, 0xa2});
+        byte[] changed = await client.ReadDbAsync(1, 0, 16);
+        Assert.Contains("session role 1", (await Assert.ThrowsAsync<S7CommPlusReturnValueException>(() => client.LoadSnapshotAsync(snapshot))).Message);
+
+        await using S7CommPlusClient engineering = await Emulator.ConnectAsync(emulator.Options(sessionRole: 1));
+        await Assert.ThrowsAnyAsync<S7CommPlusException>(() => engineering.LoadSnapshotAsync(snapshot with {LayoutStamp = 1}));
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => engineering.LoadSnapshotAsync(snapshot with {Classic = new byte[2000]}));
+        Assert.Equal(changed, await client.ReadDbAsync(1, 0, 16));
+        await engineering.LoadSnapshotAsync(snapshot);
+        Assert.Equal(before, await client.ReadDbAsync(1, 0, 16));
+        await engineering.ResetToStartValuesAsync(1);
+        await engineering.LoadSnapshotAsync(snapshot);
+        Assert.Equal(before, await client.ReadDbAsync(1, 0, 16));
+    }
+
+    [SkippableFact]
+    public async Task FindsBlocks() {
+        using Emulator emulator = new Emulator("--browse");
+        await using S7CommPlusClient client = await emulator.ConnectAsync();
+        ProgramObject block = (await client.GetDataBlocksAsync())[0];
+        Assert.Equal((BlockType.DataBlock, false), (block.BlockType, block.IsFailsafe));
+        Assert.Equal(block.RelationId, await client.FindBlockAsync(block.Name));
+        Assert.Equal(0x8a0e0006U, await client.FindBlockAsync(6));
+        await Assert.ThrowsAnyAsync<S7CommPlusException>(() => client.FindBlockAsync("NoSuchBlock", BlockType.FunctionBlock));
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => client.FindBlockAsync("Main", (BlockType) 9));
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => client.FindBlockAsync(0));
+    }
+
     [SkippableFact]
     public async Task WriteTagsRoundTrip() {
         using Emulator emulator = new Emulator("--browse");
@@ -545,9 +741,20 @@ public class EmulatorTest {
     public async Task RefreshCachesWhenTheProgramChanges() {
         using Emulator emulator = new Emulator("--browse");
         await using S7CommPlusClient client = await emulator.ConnectAsync();
+        Assert.True(await client.RefreshTagsIfProgramChangedAsync()); // without a catalog it browses one
+        Assert.False(await client.RefreshTagsIfProgramChangedAsync());
+        emulator.Command("add-db 9 16");
+        Assert.True(await client.RefreshTagsIfProgramChangedAsync());
+        Assert.False(await client.RefreshTagsIfProgramChangedAsync());
+    }
+
+    [SkippableFact]
+    public async Task RefreshCachesWithoutTypeInfoTimes() {
+        using Emulator emulator = new Emulator("--browse", "--no-type-times");
+        await using S7CommPlusClient client = await emulator.ConnectAsync();
         // without a catalog it browses one
         Assert.True(await client.RefreshTagsIfProgramChangedAsync());
-        // the emulator does not answer the EXPLORE of a type-info object's time, which counts as
+        // an unanswered EXPLORE of a type-info object's time counts as
         // a change once for each of DB6 and DB41; then they are checked by the block list only
         Assert.True(await client.RefreshTagsIfProgramChangedAsync());
         Assert.True(await client.RefreshTagsIfProgramChangedAsync());
@@ -563,7 +770,7 @@ public class EmulatorTest {
     [InlineData(false)]
     [InlineData(true)]
     public async Task AutoRefreshTagsChecksOnAnUnknownName(bool autoRefreshTags) {
-        using Emulator emulator = new Emulator("--browse");
+        using Emulator emulator = new Emulator("--browse", "--no-type-times");
         await using S7CommPlusClient client = await Emulator.ConnectAsync(emulator.Options(autoRefreshTags: autoRefreshTags));
         while (await client.RefreshTagsIfProgramChangedAsync()) {
             // settle the type-info objects the emulator does not answer

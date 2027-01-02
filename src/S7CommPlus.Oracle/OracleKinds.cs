@@ -177,7 +177,7 @@ static class OracleKinds {
             case "reassemble":
                 return Reassemble(data);
             default:
-                return null;
+                return OracleProgram.Answer(kind, data);
         }
     }
 
@@ -291,7 +291,7 @@ static class OracleKinds {
     internal static string ProgramObjects(byte[] data) {
         ByteReader input = new ByteReader(data);
         input.VlqU64();
-        List<List<Item>> trees = Trees(input);
+        List<List<Item>> trees = Explored.Trees(input);
         if (!AllZero(data, input.Offset)) {
             return null;
         }
@@ -540,7 +540,7 @@ static class OracleKinds {
         if (start < data.Length && (data[start] & 0xff) != 0xa1 && IndexOf(Slice(data, start, data.Length), new byte[] {(byte) 0xa1}) >= 0) {
             return null;
         }
-        Trees(input);
+        Explored.Trees(input);
         StringJoiner text = new StringJoiner(";");
         foreach (Comments.Candidate c in Comments.Candidates(data)) {
             StringJoiner fields = new StringJoiner(":");
@@ -824,7 +824,7 @@ static class OracleKinds {
         try {
             ByteReader input = new ByteReader(data);
             StringJoiner records = new StringJoiner(";");
-            foreach (List<Item> tree in Trees(input)) {
+            foreach (List<Item> tree in Explored.Trees(input)) {
                 if (!(tree.Get(0) is Item.ObjectStart o) || o.ClassId != Alarms.ALARM_DAI_CLASS_RID) {
                     continue;
                 }
@@ -1034,15 +1034,6 @@ static class OracleKinds {
         return true;
     }
 
-    /// <summary>The object trees after <c>in</c>, while each starts with <c>A1</c>.</summary>
-    internal static List<List<Item>> Trees(ByteReader input) {
-        List<List<Item>> trees = new();
-        while (input.Peek() == 0xa1) {
-            trees.Add(Item.DecodeTree(input));
-        }
-        return trees;
-    }
-
     /// <summary>
     /// The object trees of an EXPLORE reply in the strict form s7commplus-lean <c>exploreItems</c>
     /// reads: a zero return value, the ExploreId, the IntegrityId, the objects, then zero bytes or a
@@ -1056,7 +1047,7 @@ static class OracleKinds {
             }
             input.U32();
             input.VlqU32();
-            List<List<Item>> trees = Trees(input);
+            List<List<Item>> trees = Explored.Trees(input);
             if (AllZero(payload, input.Offset)) {
                 return trees;
             }

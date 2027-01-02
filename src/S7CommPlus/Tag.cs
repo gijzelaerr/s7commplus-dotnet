@@ -20,6 +20,24 @@ public sealed record ArrayDimension(long LowerBound, long Length);
 /// <param name="StringLength">The declared length of a STRING or WSTRING.</param>
 public sealed record Tag(string Name, string AccessSequence, int DataTypeId, long OptimizedOffset, int OptimizedBitOffset,
         long StandardOffset, int StandardBitOffset, uint SymbolCrc, IReadOnlyList<ArrayDimension> ArrayDimensions, int StringLength) {
+    /// <summary>The flags of the declaration as the PLC sends them: the attributes, and those with the bit offsets.</summary>
+    internal (int Attributes, int BitOffset) DeclaredFlags { get; init; }
+
+    /// <summary>
+    /// Whether the value is kept when the CPU loses power. This and the next three are what TIA Portal's block editor shows
+    /// for the tag. For one inside a struct, UDT, array or FB instance they are those of the block's own member.
+    /// </summary>
+    public bool Retain => (DeclaredFlags.BitOffset & 0x80) != 0;
+
+    /// <summary>"Accessible from HMI/OPC UA/Web API".</summary>
+    public bool Accessible => (DeclaredFlags.Attributes & 0x200) != 0;
+
+    /// <summary>"Writable from HMI/OPC UA/Web API". The PLC does not refuse a write without it.</summary>
+    public bool Writable => (DeclaredFlags.Attributes & 0x600) == 0x200;
+
+    /// <summary>"Visible in HMI engineering".</summary>
+    public bool Visible => (DeclaredFlags.Attributes & 0xa00) == 0xa00;
+
     /// <summary>The name of the PLC data type, such as <c>INT</c>, or its number when unknown.</summary>
     public string DataType => Softdatatype.Name(DataTypeId);
 

@@ -16,7 +16,10 @@ public sealed partial class S7CommPlusClient {
 
     private static IReadOnlyList<ProgramObject> ToProgramObjects(List<ProgramObjectEntry> entries) {
         return entries.Select(entry => new ProgramObject((uint) entry.Rid, (uint) entry.ClassId, entry.Name, (int?) entry.Number,
-                entry.IsDatablock())).ToList();
+                entry.IsDatablock()) {
+            BlockType = ToBlockType(entry.BlockType),
+            IsFailsafe = entry.IsFailsafe,
+        }).ToList();
     }
 
     private async Task<List<ProgramObjectEntry>> ProgramObjectEntriesAsync(CancellationToken cancellationToken) {
@@ -34,27 +37,53 @@ public sealed partial class S7CommPlusClient {
     }
 
     /// <summary>
-    /// The properties of a block by its name: sizes, times, title, comment and header. An OB is found only when it is a
-    /// program-cycle or cyclic-interrupt OB. Experimental: verified on the S7-1500 only.
+    /// The properties of a block by its name: sizes, times, title, comment and header. It is found as
+    /// <see cref="FindBlockAsync(string, BlockType, CancellationToken)"/> does. Experimental: verified on the S7-1500 only.
     /// </summary>
     /// <exception cref="S7CommPlusException">The program has no such block.</exception>
     public Task<BlockProperties> GetBlockPropertiesAsync(string name, BlockType blockType = BlockType.DataBlock,
             CancellationToken cancellationToken = default) {
         string type = TypeText(blockType);
-        return RetryingAsync(token => FindBlockAsync(type, entry => entry.Name == name, "named " + name, token), cancellationToken);
+        return RetryingAsync(async token => await BlockPropertiesOfAsync(await FindBlockCoreAsync(type, name, 0, token).ConfigureAwait(false),
+                token).ConfigureAwait(false), cancellationToken);
     }
 
     /// <summary>The properties of a block by its number; see the overload that takes a name.</summary>
     /// <exception cref="S7CommPlusException">The program has no such block.</exception>
     public Task<BlockProperties> GetBlockPropertiesAsync(int number, BlockType blockType = BlockType.DataBlock,
             CancellationToken cancellationToken = default) {
+        string type = TypeText(blockType);
+        CheckBlockNumber(number);
+        return RetryingAsync(async token => await BlockPropertiesOfAsync(await FindBlockCoreAsync(type, null, number, token).ConfigureAwait(false),
+                token).ConfigureAwait(false), cancellationToken);
+    }
+
+    /// <summary>
+    /// The object id of a block by its name. A system block is also found as an FB or FC when no other block has the name.
+    /// An OB is found only when it is a program-cycle, cyclic-interrupt, MC_Servo or MC_Interpolator OB.
+    /// </summary>
+    /// <exception cref="S7CommPlusException">The program has no such block.</exception>
+    public Task<uint> FindBlockAsync(string name, BlockType blockType = BlockType.DataBlock, CancellationToken cancellationToken = default) {
+        ArgumentNullException.ThrowIfNull(name);
+        string type = TypeText(blockType);
+        return RetryingAsync(async token => (uint) await FindBlockCoreAsync(type, name, 0, token).ConfigureAwait(false), cancellationToken);
+    }
+
+    /// <summary>
+    /// The object id of a block by its number; see the overload that takes a name. That of a data block follows from the
+    /// number, so the PLC is not asked whether it exists.
+    /// </summary>
+    /// <exception cref="S7CommPlusException">The program has no such block.</exception>
+    public Task<uint> FindBlockAsync(int number, BlockType blockType = BlockType.DataBlock, CancellationToken cancellationToken = default) {
+        string type = TypeText(blockType);
+        CheckBlockNumber(number);
+        return RetryingAsync(async token => (uint) await FindBlockCoreAsync(type, null, number, token).ConfigureAwait(false), cancellationToken);
+    }
+
+    private static void CheckBlockNumber(int number) {
         if (number is < 1 or > 0xffff) {
             throw new ArgumentOutOfRangeException(nameof(number), number, "A block number is 1 to 65535");
         }
-        string type = TypeText(blockType);
-        return RetryingAsync(token => blockType == BlockType.DataBlock
-                ? BlockPropertiesOfAsync(Protocol.Ids.DB_ACCESS_AREA_BASE | (long) number, token)
-                : FindBlockAsync(type, entry => entry.BlockNumber == number, Invariant($"numbered {number}"), token), cancellationToken);
     }
 
     private static string TypeText(BlockType blockType) {
@@ -63,19 +92,39 @@ public sealed partial class S7CommPlusClient {
             BlockType.FunctionBlock => "FB",
             BlockType.Function => "FC",
             BlockType.OrganizationBlock => "OB",
+            BlockType.SystemFunctionBlock => "SFB",
+            BlockType.SystemFunction => "SFC",
             _ => throw new ArgumentException("Not a block type: " + blockType, nameof(blockType)),
         };
     }
 
-    private async Task<BlockProperties> FindBlockAsync(string type, Func<ProgramObjectEntry, bool> match, string wanted,
-            CancellationToken cancellationToken) {
-        foreach (ProgramObjectEntry entry in await ProgramObjectEntriesAsync(cancellationToken).ConfigureAwait(false)) {
-            if ((type == "DB" ? entry.IsDatablock() : BlockPropertiesReply.BLOCK_TYPES.GetValueOrDefault(entry.ClassId) == type)
-                    && match(entry)) {
-                return await BlockPropertiesOfAsync(entry.Rid, cancellationToken).ConfigureAwait(false);
+    private static BlockType? ToBlockType(string? type) {
+        return type switch {
+            "DB" => BlockType.DataBlock,
+            "FB" => BlockType.FunctionBlock,
+            "FC" => BlockType.Function,
+            "OB" => BlockType.OrganizationBlock,
+            "SFB" => BlockType.SystemFunctionBlock,
+            "SFC" => BlockType.SystemFunction,
+            _ => null,
+        };
+    }
+
+    private async Task<long> FindBlockCoreAsync(string type, string? name, int number, CancellationToken cancellationToken) {
+        return type == "DB" && name == null ? Protocol.Ids.DB_ACCESS_AREA_BASE | (long) number
+                : FindBlock(await ProgramObjectEntriesAsync(cancellationToken).ConfigureAwait(false), type, name, number);
+    }
+
+    /// <summary>The RelationId of the block with a name, or with a number when the name is null.</summary>
+    internal static long FindBlock(List<ProgramObjectEntry> entries, string type, string? name, int number) {
+        foreach (string wanted in new[] {type, "S" + type}) {
+            ProgramObjectEntry? found = entries.Find(entry => (wanted == "DB" ? entry.IsDatablock() : entry.BlockType == wanted)
+                    && (name != null ? entry.Name == name : entry.BlockNumber == number));
+            if (found != null) {
+                return found.Rid;
             }
         }
-        throw new S7CommPlusException("No " + type + " " + wanted);
+        throw new S7CommPlusException("No " + type + (name != null ? " named " + name : Invariant($" numbered {number}")));
     }
 
     private async Task<BlockProperties> BlockPropertiesOfAsync(long rid, CancellationToken cancellationToken) {
@@ -88,13 +137,7 @@ public sealed partial class S7CommPlusClient {
         return new BlockProperties {
             Name = reply.Name,
             Number = (int?) reply.Number,
-            BlockType = reply.BlockType switch {
-                "DB" => BlockType.DataBlock,
-                "FB" => BlockType.FunctionBlock,
-                "FC" => BlockType.Function,
-                "OB" => BlockType.OrganizationBlock,
-                _ => null,
-            },
+            BlockType = ToBlockType(reply.BlockType),
             Language = reply.LanguageName(),
             LoadMemory = reply.LoadMemory,
             WorkMemory = reply.WorkMemory,
@@ -111,6 +154,7 @@ public sealed partial class S7CommPlusClient {
             DbKind = reply.DbKind,
             DbTypeName = reply.DbTypeName,
             DbTypeNumber = (int?) reply.DbTypeNumber,
+            IsFailsafe = reply.IsFailsafe,
         };
     }
 

@@ -16,7 +16,7 @@ S7-1500 --device, the client must probe the bundled S7-1500 keys, as for a CPU
 
 usage: emulator.py [--version 1|2|3] [--max-pdu N] [--tls] [--device S]
                    [--protection-level N] [--password P | --password-hex HEX] [--username U]
-                   [--sessionkey FINGERPRINT] [--browse] [--comments] [--rst-after-read]
+                   [--sessionkey FINGERPRINT] [--browse] [--no-type-times] [--comments] [--rst-after-read]
 
 With --browse the emulator also serves DB6 with typed variables and DB41, the
 type information captured from an S7-1500 (integration/fixtures), for browse; its
@@ -24,6 +24,8 @@ Bool arrays aBool and aBool2d also read and write by name.
 
 With --rst-after-read the emulator closes the connection after answering each
 GetMultiVariables, as some S7-1200 firmware does (for the auto-reconnect tests).
+
+It also holds a stored trace measurement, for GetStoredTracesAsync.
 
 With --comments the emulator also serves DB2 and the TIA comment documents of
 integration/comment_documents.py, for get_comments.
@@ -39,6 +41,7 @@ import tempfile
 
 import struct
 
+from s7commplus import StoredTrace
 from s7commplus.protocol import DataType, ProtocolVersion
 from s7commplus.server import S7CommPlusServer
 from s7commplus.v1_session_key.key_derivation import derive_session_key
@@ -181,6 +184,7 @@ def main() -> None:
     parser.add_argument("--sessionkey")
     parser.add_argument("--browse", action="store_true")
     parser.add_argument("--comments", action="store_true")
+    parser.add_argument("--no-type-times", action="store_true", help="answer an EXPLORE of one type object that there is none")
     parser.add_argument("--rst-after-read", action="store_true")
     parser.add_argument("--advertise", help="the fingerprint text CreateObject advertises, e.g. a bare family")
     parser.add_argument("--reset-wrong-key", action="store_true", help="close the connection on a wrong SessionKey")
@@ -218,6 +222,12 @@ def main() -> None:
     server.register_raw_db(1, bytearray(range(16)))
     server.register_raw_db(3, bytearray(i % 256 for i in range(256)))
     server.register_raw_db(7, bytearray(4))
+    server.stored_traces[0x71000002] = StoredTrace(
+        0x71000002, "Motor", None, None, 3, 1000, b"req", b"trg", b"int", b"res", b"samples"
+    )
+    server._next_session_id = 0x3C0  # the 49th session would else have the id of the PROFINET interface
+    if args.no_type_times:
+        server._type_object = lambda explore_id: None  # type: ignore[method-assign]
     if args.browse:
         register_browse_dbs(server)
     if args.comments:

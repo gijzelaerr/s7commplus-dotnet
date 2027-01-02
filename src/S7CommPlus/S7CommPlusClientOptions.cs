@@ -67,7 +67,7 @@ public sealed class S7CommPlusClientOptions {
     /// <summary>
     /// Whether a read that finds the connection lost connects again and runs once more (no). A write is never repeated,
     /// as the lost one may have reached the PLC; nor is a read that timed out, but the next one connects again. While
-    /// data or alarm subscriptions depend on the session, a read raises
+    /// subscriptions or block watches depend on the session, a read raises
     /// <see cref="S7CommPlusConnectionLostException"/> instead: call <see cref="S7CommPlusClient.ReconnectAsync"/> and
     /// <see cref="S7CommPlusClient.ResubscribeAsync"/>.
     /// </summary>

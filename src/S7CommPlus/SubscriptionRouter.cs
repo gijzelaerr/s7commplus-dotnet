@@ -6,7 +6,7 @@ namespace S7CommPlus;
 
 /// <summary>
 /// Sorts the notifications that arrive into a bounded queue for each data subscription (s7commplus
-/// <c>SubscriptionRegistry</c>) and one for the alarms, and remembers the data subscriptions of an ended session.
+/// <c>SubscriptionRegistry</c>) and block watch and one for the alarms, and remembers the data subscriptions of an ended session.
 /// </summary>
 /// <remarks>Safe for use by several threads. Ids are per session, and a PLC gives the id of a deleted object again.</remarks>
 internal sealed class SubscriptionRouter {
@@ -17,6 +17,12 @@ internal sealed class SubscriptionRouter {
 
     /// <summary>What it takes to make a data subscription again.</summary>
     internal sealed record Spec(long SubscriptionId, IReadOnlyList<SubscriptionItem> Items, SubscriptionOptions Options);
+
+    /// <summary>The job and the subscription reference of a block watch, and its reports that wait to be read.</summary>
+    internal sealed record BlockWatch(long Job, long Reference) {
+        // The PLC sends one report for each credit, so the queue stays short.
+        internal Queue<byte[]> Frames { get; } = new();
+    }
 
     private sealed class State {
         internal required Spec Spec { get; init; }
@@ -33,6 +39,7 @@ internal sealed class SubscriptionRouter {
     private readonly Dictionary<long, State> states = new();
     private readonly HashSet<long> alarmSubscriptions = new();
     private readonly HashSet<long> retired = new();
+    private readonly Dictionary<long, BlockWatch> blockWatches = new();
     private readonly Queue<byte[]> alarmFrames = new();
 
     /// <summary>Frames of subscriptions whose CreateObject reply the client has not handled yet.</summary>
@@ -48,11 +55,11 @@ internal sealed class SubscriptionRouter {
     /// <summary>Completes when the next notification is queued. Take it before a <c>Pop</c>.</summary>
     internal Task NextArrival => arrived.Next;
 
-    /// <summary>Whether a data or alarm subscription, live or lost, depends on the session.</summary>
+    /// <summary>Whether a data or alarm subscription, live or lost, or a block watch depends on the session.</summary>
     internal bool HasSubscriptions {
         get {
             lock (sync) {
-                return states.Count + alarmSubscriptions.Count + lost.Count > 0;
+                return states.Count + alarmSubscriptions.Count + blockWatches.Count + lost.Count > 0;
             }
         }
     }
@@ -97,6 +104,30 @@ internal sealed class SubscriptionRouter {
         arrived.Set();
     }
 
+    internal void AddBlockWatch(object of, long id, BlockWatch watch) {
+        lock (sync) {
+            CheckSession(of);
+            retired.Remove(id);
+            blockWatches[id] = watch;
+            Claim(id).ForEach(watch.Frames.Enqueue);
+        }
+        arrived.Set();
+    }
+
+    internal BlockWatch FindBlockWatch(long id) {
+        lock (sync) {
+            return blockWatches.TryGetValue(id, out BlockWatch? watch) ? watch
+                    : throw new ArgumentException(J.Format("Unknown block watch: 0x%x", id));
+        }
+    }
+
+    /// <summary>The oldest unread report of a block watch; null when there is none.</summary>
+    internal byte[]? PopBlockWatch(long id) {
+        lock (sync) {
+            return FindBlockWatch(id).Frames.TryDequeue(out byte[]? frame) ? frame : null;
+        }
+    }
+
     private List<byte[]> Claim(long id) {
         List<byte[]> frames = unclaimed.Where(entry => entry.Id == id).Select(entry => entry.Frame).ToList();
         unclaimed.RemoveAll(entry => entry.Id == id);
@@ -120,6 +151,7 @@ internal sealed class SubscriptionRouter {
     internal void Remove(long id) {
         lock (sync) {
             states.Remove(id);
+            blockWatches.Remove(id);
             retired.Add(id);
             Claim(id);
             if (alarmSubscriptions.Remove(id)) {
@@ -141,6 +173,7 @@ internal sealed class SubscriptionRouter {
             lost.AddRange(states.Values.Select(state => state.Spec));
             states.Clear();
             alarmSubscriptions.Clear();
+            blockWatches.Clear();
             retired.Clear();
             alarmFrames.Clear();
             unclaimed.Clear();
@@ -186,6 +219,8 @@ internal sealed class SubscriptionRouter {
             }
             if (states.ContainsKey(id)) {
                 credit = Route(Subscriptions.Parse(frame));
+            } else if (blockWatches.TryGetValue(id, out BlockWatch? watch)) {
+                watch.Frames.Enqueue(frame);
             } else if (id == 0 || alarmSubscriptions.Contains(id)) {
                 QueueAlarmFrame(frame); // one with id 0 names its alarm subscription in the alarm part
             } else if (!retired.Contains(id)) {

@@ -10,15 +10,17 @@ public class PublicApiTest {
     [Fact]
     public void OnlyTheClientAndItsTypesArePublic() {
         TestAssert.Lines([
-            "Alarm", "AlarmNotification", "AlarmState", "AlarmSubscriptionOptions", "AlarmTexts", "ArrayDimension", "BlockProperties",
-            "BlockType", "Comments", "ConnectionType", "CpuIdentification", "CpuState", "DbRange", "DbWrite", "DeviceInfo",
-            "LostSubscription", "OmsVersion", "PlcArea", "ProgramObject", "ProtectionLevel", "ResubscribeResult",
-            "S7CommPlusAuthenticationException", "S7CommPlusClient", "S7CommPlusClientOptions", "S7CommPlusConnectionLostException",
-            "S7CommPlusException", "S7CommPlusIntegrityException", "S7CommPlusItemError", "S7CommPlusLogging",
-            "S7CommPlusReturnValueException", "S7CommPlusSubscriptionsInterruptedException", "S7CommPlusTimeoutException",
-            "S7CommPlusUnknownTagException", "S7CommPlusWriteException", "S7CommPlusWriteInterruptedException", "SubscriptionDiagnostics",
-            "SubscriptionItem", "SubscriptionNotification", "SubscriptionOptions", "SymbolicItem", "SymbolicWrite", "Tag", "TlsOptions",
-            "WireDataType",
+            "Alarm", "AlarmClass", "AlarmDisplay", "AlarmNotification", "AlarmState", "AlarmSubscriptionOptions", "AlarmTexts",
+            "ArrayDimension", "BlockProperties", "BlockType", "BlockWatchResult", "Comments", "CommunicationLimits", "ConfiguredAlarm",
+            "ConnectionType", "CpuIdentification", "CpuState", "CycleTime", "DataBlockSnapshot", "DbRange", "DbWrite", "DeviceInfo",
+            "LostSubscription", "MemoryArea", "MemoryUsage", "OmsVersion", "PlcArea", "ProgramBlock", "ProgramObject",
+            "ProgramStructure", "ProtectionLevel", "ResubscribeResult", "S7CommPlusAuthenticationException", "S7CommPlusClient",
+            "S7CommPlusClientOptions", "S7CommPlusConnectionLostException", "S7CommPlusException", "S7CommPlusIntegrityException",
+            "S7CommPlusItemError", "S7CommPlusLogging", "S7CommPlusReturnValueException", "S7CommPlusSubscriptionsInterruptedException",
+            "S7CommPlusTimeoutException", "S7CommPlusUnknownTagException", "S7CommPlusWriteException",
+            "S7CommPlusWriteInterruptedException", "StoredTrace", "SubscriptionDiagnostics", "SubscriptionItem",
+            "SubscriptionNotification", "SubscriptionOptions", "SymbolicItem", "SymbolicWrite", "Tag", "TagTable", "TextList",
+            "TextLists", "TlsOptions", "Trace", "TraceJob", "WatchPoint", "WireDataType",
         ], Exported.Select(type => type.Name).Order(StringComparer.Ordinal), "public types");
         Assert.All(Exported, type => Assert.Equal("S7CommPlus", type.Namespace));
     }

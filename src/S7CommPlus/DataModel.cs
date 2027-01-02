@@ -1,5 +1,7 @@
 #nullable enable
 
+using System.Buffers.Binary;
+
 namespace S7CommPlus;
 
 /// <summary>A range of bytes in a data block.</summary>
@@ -105,7 +107,13 @@ public sealed record OmsVersion(long System, long? Project);
 /// <param name="Name">Its name.</param>
 /// <param name="Number">The number of a block; null for another object.</param>
 /// <param name="IsDataBlock">Whether it is a data block, that of a technology object included.</param>
-public sealed record ProgramObject(uint RelationId, uint ClassId, string Name, int? Number, bool IsDataBlock);
+public sealed record ProgramObject(uint RelationId, uint ClassId, string Name, int? Number, bool IsDataBlock) {
+    /// <summary>The kind of block; null for another object.</summary>
+    public BlockType? BlockType { get; init; }
+
+    /// <summary>Whether it is a block of a safety program.</summary>
+    public bool IsFailsafe { get; init; }
+}
 
 /// <summary>A kind of block.</summary>
 public enum BlockType {
@@ -120,6 +128,12 @@ public enum BlockType {
 
     /// <summary>An organization block (OB).</summary>
     OrganizationBlock,
+
+    /// <summary>A system function block (SFB).</summary>
+    SystemFunctionBlock,
+
+    /// <summary>A system function (SFC).</summary>
+    SystemFunction,
 }
 
 /// <summary>The properties TIA Portal shows for a block. One is null when the PLC did not send it.</summary>
@@ -180,6 +194,9 @@ public sealed record BlockProperties {
 
     /// <summary>The number of the FB a data block is an instance of.</summary>
     public int? DbTypeNumber { get; init; }
+
+    /// <summary>Whether it is a block of a safety program.</summary>
+    public bool IsFailsafe { get; init; }
 }
 
 /// <summary>Whether the CPU runs its program.</summary>
@@ -334,8 +351,11 @@ public sealed record Alarm {
     /// <summary>The PLC's bit field of all states of the alarm, not decoded.</summary>
     public long AllStatesInfo { get; init; }
 
-    /// <summary>The HMI information, not decoded.</summary>
+    /// <summary>The HMI information as the PLC sent it; <see cref="Display"/> has it decoded.</summary>
     public required byte[] HmiInfo { get; init; }
+
+    /// <summary><see cref="HmiInfo"/> decoded; null when it is cut short or has an unknown layout.</summary>
+    public AlarmDisplay? Display => AlarmDisplay.Decode(HmiInfo);
 
     /// <summary>The raw associated values.</summary>
     public required IReadOnlyList<byte[]> AssociatedValues { get; init; }
@@ -343,6 +363,52 @@ public sealed record Alarm {
     /// <summary>The texts by language, a Windows LCID such as 1033 for <c>en-US</c>.</summary>
     public required IReadOnlyDictionary<int, AlarmTexts> Texts { get; init; }
 }
+
+/// <summary>
+/// What an alarm tells a display. The properties after the priority are null when the PLC sends an older layout without
+/// them.
+/// </summary>
+/// <param name="SyntaxId">The layout: 256 up to the priority, 258 and more with every property.</param>
+/// <param name="Version">The version of the layout.</param>
+/// <param name="ClientAlarmId">The number TIA Portal gives the alarm.</param>
+/// <param name="Priority">The priority.</param>
+/// <param name="AlarmClass">The id of its <see cref="S7CommPlus.AlarmClass"/>, such as 34 for "No Acknowledgement".</param>
+/// <param name="Producer">The kind of producer, such as 5 for a motion control alarm.</param>
+/// <param name="GroupId">The acknowledgement group.</param>
+/// <param name="Flags">Flags of unknown meaning.</param>
+public sealed record AlarmDisplay(int SyntaxId, int Version, uint ClientAlarmId, int Priority, int? AlarmClass, int? Producer,
+        int? GroupId, int? Flags) {
+    internal static AlarmDisplay? Decode(byte[] data) {
+        if (data.Length < 9) {
+            return null;
+        }
+        int syntaxId = BinaryPrimitives.ReadUInt16BigEndian(data);
+        bool all = syntaxId >= 258;
+        if (syntaxId < 256 || all && data.Length < 17) {
+            return null;
+        }
+        return new AlarmDisplay(syntaxId, BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(2)),
+                BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(4)), data[8],
+                all ? BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(12)) : null, all ? data[14] : null, all ? data[15] : null,
+                all ? data[16] : null);
+    }
+}
+
+/// <summary>An alarm the PLC can raise, with its texts in one language. Their tokens are not filled in.</summary>
+/// <param name="CpuAlarmId">As <see cref="Alarm.CpuAlarmId"/>.</param>
+/// <param name="Language">The language of the texts, as a Windows LCID.</param>
+/// <param name="Texts">The texts.</param>
+public sealed record ConfiguredAlarm(ulong CpuAlarmId, int Language, AlarmTexts Texts);
+
+/// <summary>An alarm class of the TIA Portal project.</summary>
+/// <param name="Id">The id alarms use for it; see <see cref="AlarmDisplay.AlarmClass"/>.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="Priority">Its priority; null when the PLC does not say.</param>
+/// <param name="Acknowledge">Whether its alarms must be acknowledged; null when the PLC does not say.</param>
+/// <param name="DisplayNames">Its display name by language, a Windows LCID.</param>
+/// <param name="ShortNames">Its short name by language.</param>
+public sealed record AlarmClass(long Id, string Name, long? Priority, bool? Acknowledge, IReadOnlyDictionary<int, string> DisplayNames,
+        IReadOnlyDictionary<int, string> ShortNames);
 
 /// <summary>Alarms that came or went.</summary>
 /// <param name="SubscriptionId">The alarm subscription.</param>
