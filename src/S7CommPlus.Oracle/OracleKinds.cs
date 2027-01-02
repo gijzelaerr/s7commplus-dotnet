@@ -90,6 +90,10 @@ static class OracleKinds {
                 byte[] patched = Requests.PatchPlcsimSessionVersion(data);
                 return patched.Length == 0 ? "-" : Hex(patched);
             }
+            case "legacyoms": {
+                byte[] echo = Requests.LegacySystemOmsEcho(data);
+                return echo.Length == 0 ? "-" : Hex(echo);
+            }
             case "plcsimblob": {
                 if (data.Length != 20 + 24 + 24 + 16 + 32 + 64) {
                     return null;

@@ -13,7 +13,7 @@ public class PublicApiTest {
             "Alarm", "AlarmClass", "AlarmDisplay", "AlarmNotification", "AlarmState", "AlarmSubscriptionOptions", "AlarmTexts",
             "ArrayDimension", "BlockProperties", "BlockType", "BlockWatchResult", "Comments", "CommunicationLimits", "ConfiguredAlarm",
             "ConnectionType", "CpuIdentification", "CpuState", "CycleTime", "DataBlockSnapshot", "DbRange", "DbWrite", "DeviceInfo",
-            "LostSubscription", "MemoryArea", "MemoryUsage", "OmsVersion", "PlcArea", "ProgramBlock", "ProgramObject",
+            "LostSubscription", "MemoryArea", "MemoryUsage", "NetworkParameters", "OmsVersion", "PlcArea", "ProgramBlock", "ProgramObject",
             "ProgramStructure", "ProtectionLevel", "ResubscribeResult", "S7CommPlusAuthenticationException", "S7CommPlusClient",
             "S7CommPlusClientOptions", "S7CommPlusConnectionLostException", "S7CommPlusException", "S7CommPlusIntegrityException",
             "S7CommPlusItemError", "S7CommPlusLogging", "S7CommPlusReturnValueException", "S7CommPlusSubscriptionsInterruptedException",

@@ -137,6 +137,10 @@ internal sealed class PValue {
                 output.VlqU32(blobRoot);
                 if (blobRoot > 1) {
                     output.U64(blobHeader).VlqU32(blobFlags);
+                    if (blobFlags == 0) { // members, ended by key 0
+                        output.Bytes(data).U8(0);
+                        break;
+                    }
                 }
                 EncodeBytes(output, data);
                 break;
@@ -194,6 +198,23 @@ internal sealed class PValue {
         return flags == 0x02 || flags == 0x03 || flags == 0x83;
     }
 
+    /// <summary>
+    /// What a type-safe BLOB with flags 0 holds instead of a length and bytes: members, each a key and a plain BLOB, up to
+    /// the key 0. They are returned as sent, without that key. Attribute 7921 of the CPU object of a CPU 1211C FW V4.7, a
+    /// CPU 1511-1 PN FW V2.9.9 and a CPU 1512SP F-1 PN FW V4.1.6 is such a BLOB.
+    /// </summary>
+    private static byte[] DecodeBlobMembers(ByteReader input) {
+        ByteWriter members = new();
+        while (input.VlqU32() is var key && key != 0) {
+            if (input.U16() != DataType.BLOB || input.VlqU32() is var root && root > 1) {
+                throw DecodeException.Invalid("unsupported member of a type-safe BLOB");
+            }
+            members.VlqU32(key).U8(0).U8(DataType.BLOB).VlqU32(root);
+            EncodeBytes(members, DecodeBytes(input));
+        }
+        return members.ToByteArray();
+    }
+
     /// <summary>A BLOB after its datatype byte.</summary>
     internal static PValue DecodeBlobBody(ByteReader input) {
         long root = input.VlqU32();
@@ -202,6 +223,9 @@ internal sealed class PValue {
         }
         long header = input.U64();
         long flags = input.VlqU32();
+        if (flags == 0) {
+            return new PValue(DataType.BLOB, 0, DecodeBlobMembers(input), root, header, flags);
+        }
         if (!TypedBlobFlags(flags)) {
             throw DecodeException.Invalid("unsupported type-safe BLOB flags " + flags);
         }

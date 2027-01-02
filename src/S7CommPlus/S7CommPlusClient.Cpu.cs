@@ -113,6 +113,18 @@ public sealed partial class S7CommPlusClient {
         return ReadVariablesAsync(version => CpuUsage.VariablesPayload(target, variables, version), variables.Length, operation, cancellationToken);
     }
 
+    /// <summary>The CPU's name in the TIA project, such as <c>PLC_1</c>; null when the PLC does not send one.</summary>
+    public Task<string?> GetStationNameAsync(CancellationToken cancellationToken = default) {
+        return RetryingAsync(async token => NetworkParameters.StationName(await ExploreObjectsAsync(NetworkParameters.STATION_RID,
+                [NetworkParameters.STATION_NAME], token).ConfigureAwait(false)), cancellationToken);
+    }
+
+    /// <summary>The IP address, subnet mask, router and PROFINET device name of the interface X1.</summary>
+    public Task<NetworkParameters> GetNetworkParametersAsync(CancellationToken cancellationToken = default) {
+        return RetryingAsync(async token => NetworkParameters.Parse(await ExploreObjectsAsync(NetworkParameters.RID,
+                [NetworkParameters.RECORDS], token).ConfigureAwait(false)), cancellationToken);
+    }
+
     /// <summary>The cycle times that TIA Portal's "Online &amp; diagnostics" shows.</summary>
     public Task<CycleTime> GetCycleTimeAsync(CancellationToken cancellationToken = default) {
         return RetryingAsync(async token => CpuUsage.ToCycleTime(await ReadVariablesAsync(Protocol.Ids.NATIVE_THE_CPU_EXEC_UNIT_RID,

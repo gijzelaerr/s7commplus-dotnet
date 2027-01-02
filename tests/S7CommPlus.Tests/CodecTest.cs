@@ -48,11 +48,16 @@ public class CodecTest {
         List<PValue> values = J.ListOf<PValue>(PValue.NullValue(), PValue.Of(DataType.BOOL, 1), PValue.Of(DataType.INT, 0xfffe),
                 PValue.Of(DataType.DINT, -5), PValue.Of(DataType.LINT, long.MinValue), PValue.Of(DataType.ULINT, -1L),
                 PValue.Of(DataType.REAL, BitConverter.SingleToInt32Bits(1.5f) & 0xffffffffL), PValue.Wstring("Grüße"),
-                PValue.Blob(0, Hex("010203")), PValue.TypedBlob(5, 0x1122334455667788L, 0x83, Hex("aa")));
+                PValue.Blob(0, Hex("010203")), PValue.TypedBlob(5, 0x1122334455667788L, 0x83, Hex("aa")),
+                PValue.TypedBlob(1848, 0, 0, Hex("8e39001400008e3a00140002aabb"))); // flags 0: members
         foreach (PValue value in values) {
             ByteReader input = new ByteReader(value.Encode());
             Assert.Equal(value, PValue.Decode(input));
             input.Finish();
+        }
+        byte[] members = values[^1].Encode();
+        for (int size = 0; size < members.Length; size++) {
+            Assert.ThrowsAny<DecodeException>(() => PValue.Decode(new ByteReader(members[..size])));
         }
         Assert.Equal(Hex("fffffffb"), PValue.Of(DataType.DINT, -5).RawBytes());
         Assert.ThrowsAny<DecodeException>(() => PValue.Decode(new ByteReader(Hex("1001"))));
