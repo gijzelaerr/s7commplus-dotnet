@@ -459,6 +459,12 @@ public class EmulatorTest {
                 ("subscriptions", limits.Subscriptions), ("subscriptions-free", limits.SubscriptionsFree),
                 ("subscribed-tags", limits.SubscribedTags), ("subscribed-tags-free", limits.SubscribedTagsFree),
                 ("subscription-memory", limits.SubscriptionMemory), ("subscription-memory-free", limits.SubscriptionMemoryFree)));
+        output.Add("[station-name]");
+        output.Add(await client.GetStationNameAsync() ?? "");
+        output.Add("[network-parameters]");
+        NetworkParameters network = await client.GetNetworkParametersAsync();
+        output.AddRange([$"address {network.Address}", $"mask {network.SubnetMask}", $"router {network.Router}",
+            $"device-name {network.DeviceName}"]);
         output.Add("[cycle-time]");
         CycleTime cycle = await client.GetCycleTimeAsync();
         output.AddRange(Fields(("current", cycle.Current), ("shortest", cycle.Shortest), ("longest", cycle.Longest),
@@ -999,6 +1005,20 @@ public class EmulatorTest {
         await using S7CommPlusClient client = await emulator.ConnectAsync();
         Assert.Equal("01:BD426B091F08731A", client.InnerConnection.SessionKeyFingerprint);
         await ReadAndWrite(client);
+    }
+
+    /// <summary>
+    /// A CPU 1214C on FW V4.7 reports SystemOMS 897 and takes a password only after a session setup that
+    /// echoed 704; without a password its own value is echoed.
+    /// </summary>
+    [SkippableFact]
+    public async Task APasswordLowersTheEchoedSystemOms() {
+        using Emulator emulator = new Emulator("--sessionkey", "01:BD426B091F08731A", "--high-oms", "--device",
+            "1;6ES7 214-1AG40-0XB0 ;V4.7");
+        foreach (string? password in new[] {"secret", null}) {
+            await using S7CommPlusClient client = await emulator.ConnectAsync(password);
+            await ReadAndWrite(client);
+        }
     }
 
     /// <summary>A CPU 1512SP F-1 PN FW V1.8.4 closes the connection on the first family-00 key and accepts the second.</summary>

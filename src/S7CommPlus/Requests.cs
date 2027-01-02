@@ -339,55 +339,90 @@ internal static class Requests {
                 .U32(0).ToByteArray();
     }
 
+    /// <summary>An element of a struct value: its key, its datatype and where its value starts and ends.</summary>
+    private readonly record struct StructElement(long Key, int Datatype, int ValueStart, int End);
+
     /// <summary>
-    /// PLCSIM accepts the post-SessionKey legitimation only with a real PLC's values in elements
-    /// 315..318 of the echoed ServerSessionVersion (s7commplus <c>_patch_plcsim_server_session_version</c>).
+    /// The elements of a struct value, up to the terminator, an element whose length cannot be told,
+    /// or damage (s7commplus <c>iter_struct_elements</c>).
     /// </summary>
-    public static byte[] PatchPlcsimSessionVersion(byte[] structValue) {
-        if (structValue.Length < 2 || (structValue[1] & 0xff) != DataType.STRUCT) {
-            return structValue;
+    private static List<StructElement> StructElements(byte[] structValue) {
+        List<StructElement> elements = new List<StructElement>();
+        if (structValue.Length < 2 || structValue[1] != DataType.STRUCT) {
+            return elements;
         }
-        ByteWriter output = new ByteWriter();
-        int cursor = 0;
         int offset = 6;
         try {
             while (offset < structValue.Length) {
                 Vlq.Decoded key = Vlq.DecodeUInt32(structValue, offset);
                 offset += key.Consumed;
-                if (key.Value == 0 || offset + 2 > structValue.Length) {
+                if (key.Value == 0 || offset + 2 > structValue.Length || (structValue[offset] & 0x10) != 0) {
                     break;
                 }
-                int flags = structValue[offset] & 0xff;
-                int datatype = structValue[offset + 1] & 0xff;
+                int datatype = structValue[offset + 1];
                 int valueStart = offset + 2;
-                int end;
-                if ((flags & 0x10) == 0 && datatype == DataType.UDINT) {
-                    end = valueStart + Vlq.DecodeUInt32(structValue, valueStart).Consumed;
-                } else if ((flags & 0x10) == 0
-                        && (datatype == DataType.WSTRING || datatype == DataType.BLOB || datatype == DataType.S7STRING)) {
-                    Vlq.Decoded length = Vlq.DecodeUInt32(structValue, valueStart);
-                    end = valueStart + length.Consumed + (int) length.Value;
+                Vlq.Decoded value = Vlq.DecodeUInt32(structValue, valueStart);
+                long end = valueStart + value.Consumed;
+                if (datatype == DataType.WSTRING || datatype == DataType.BLOB || datatype == DataType.S7STRING) {
+                    end += value.Value;
                     if (end > structValue.Length) {
                         break;
                     }
-                } else {
+                } else if (datatype != DataType.UDINT) {
                     break;
                 }
-                byte[] replacement = null;
-                if (key.Value == 315 || key.Value == 316) {
-                    replacement = new byte[] {(byte) 0x84, 0x00};
-                } else if (key.Value == 317 || key.Value == 318) {
-                    replacement = new byte[] {(byte) 0x84, (byte) 0x81, (byte) 0x82, 0x40};
-                }
-                if (replacement != null) {
-                    output.Bytes(J.CopyOfRange(structValue, cursor, valueStart)).Bytes(replacement);
-                    cursor = end;
-                }
-                offset = end;
+                offset = (int) end;
+                elements.Add(new StructElement(key.Value, datatype, valueStart, offset));
             }
         } catch (DecodeException) {
             // keep what decoded
         }
+        return elements;
+    }
+
+    /// <summary>
+    /// PLCSIM accepts the post-SessionKey legitimation only with a real PLC's values in elements
+    /// 315..318 of the echoed ServerSessionVersion (s7commplus <c>_patch_plcsim_server_session_version</c>).
+    /// </summary>
+    public static byte[] PatchPlcsimSessionVersion(byte[] structValue) {
+        ByteWriter output = new ByteWriter();
+        int cursor = 0;
+        foreach (StructElement element in StructElements(structValue)) {
+            byte[] replacement;
+            if (element.Key == 315 || element.Key == 316) {
+                replacement = new byte[] {(byte) 0x84, 0x00};
+            } else if (element.Key == 317 || element.Key == 318) {
+                replacement = new byte[] {(byte) 0x84, (byte) 0x81, (byte) 0x82, 0x40};
+            } else {
+                continue;
+            }
+            output.Bytes(J.CopyOfRange(structValue, cursor, element.ValueStart)).Bytes(replacement);
+            cursor = element.End;
+        }
         return output.Bytes(J.CopyOfRange(structValue, cursor, structValue.Length)).ToByteArray();
+    }
+
+    /// <summary>The SystemOMS an older engineering tool echoes (s7commplus <c>LEGACY_SYSTEM_OMS</c>).</summary>
+    private const int LegacySystemOms = 704;
+
+    /// <summary>
+    /// The ServerSessionVersion a V1 SessionKey session with a password echoes: a SystemOMS (element
+    /// 315) above 704 lowered to it, every other byte kept (s7commplus
+    /// <c>_downgrade_system_oms_in_session_version</c>). A CPU 1214C on FW V4.7 reports 897 and refuses the
+    /// password of a session that echoes it (gijzelaerr/s7commplus-python#353, seen on that CPU only).
+    /// </summary>
+    public static byte[] LegacySystemOmsEcho(byte[] structValue) {
+        foreach (StructElement element in StructElements(structValue)) {
+            if (element.Key != 315) {
+                continue;
+            }
+            if (element.Datatype != DataType.UDINT
+                    || Vlq.DecodeUInt32(structValue, element.ValueStart).Value <= LegacySystemOms) {
+                return structValue;
+            }
+            return new ByteWriter().Bytes(J.CopyOfRange(structValue, 0, element.ValueStart)).VlqU32(LegacySystemOms)
+                    .Bytes(J.CopyOfRange(structValue, element.End, structValue.Length)).ToByteArray();
+        }
+        return structValue;
     }
 }

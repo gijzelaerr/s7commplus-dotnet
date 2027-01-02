@@ -53,6 +53,12 @@ internal static class OracleProgram {
                 return Joined(";", TextLibrary.AlarmTexts(Objects(c.Input.Rest()), language).OrderBy(alarm => alarm.CpuAlarmId),
                         a => Slashed(a.CpuAlarmId, Hex(a.Texts.InfoText), Hex(a.Texts.Text), Joined("/", a.Texts.AdditionalTexts, Hex)));
             }
+            case "station":
+                return NetworkParameters.StationName(Objects(data)) is string station ? Hex(station) : "-";
+            case "network": {
+                NetworkParameters p = NetworkParameters.Parse(Objects(data));
+                return Slashed(p.Address, p.SubnetMask, p.Router, p.DeviceName == null ? "-" : Hex(p.DeviceName));
+            }
             case "languages":
                 return Languages(Objects(data));
             case "listnames":

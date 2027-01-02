@@ -42,7 +42,7 @@ import tempfile
 import struct
 
 from s7commplus import StoredTrace
-from s7commplus.protocol import DataType, ProtocolVersion
+from s7commplus.protocol import DataType, FunctionCode, ProtocolVersion
 from s7commplus.server import S7CommPlusServer
 from s7commplus.v1_session_key.key_derivation import derive_session_key
 from s7commplus.vlq import encode_uint32_vlq
@@ -106,6 +106,42 @@ class SessionKeyServer(S7CommPlusServer):
             + paom
             + bytes([0x00])
         )
+
+
+class HighOmsServer(SessionKeyServer):
+    """An S7-1200 that reports SystemOMS 897 (CPU 1214C 6ES7 214-1AG40-0XB0, FW V4.7): it refuses a
+    password unless the session setup echoed the legacy SystemOMS 704 (gijzelaerr/s7commplus-python#353).
+    To show that a client without a password echoes the PLC's own value, this emulator refuses
+    the reads of a session that echoed 704 and gave no password."""
+
+    _echoed_legacy = False
+    _legitimated = False
+
+    def _build_server_session_version_struct(self) -> bytes:
+        element = encode_uint32_vlq(315) + bytes([0x00, DataType.UDINT])
+        reported = element + encode_uint32_vlq(ProtocolVersion.V1)
+        struct_value = super()._build_server_session_version_struct()
+        assert struct_value.count(reported) == 1
+        return struct_value.replace(reported, element + encode_uint32_vlq(897))
+
+    def _is_valid_session_key_setup(self, request_data: bytes) -> bool:
+        element = encode_uint32_vlq(315) + bytes([0x00, DataType.UDINT])
+        self._echoed_legacy = element + encode_uint32_vlq(704) in request_data
+        self._legitimated = False
+        return (self._echoed_legacy or element + encode_uint32_vlq(897) in request_data) and (
+            super()._is_valid_session_key_setup(request_data)
+        )
+
+    def _handle_set_var_substreamed(self, seq_num: int, session_id: int, request_data: bytes) -> bytes:
+        if not self._echoed_legacy:
+            return self._build_error_response(seq_num, session_id, FunctionCode.SET_VAR_SUBSTREAMED)
+        self._legitimated = True
+        return super()._handle_set_var_substreamed(seq_num, session_id, request_data)
+
+    def _handle_get_multi_variables(self, seq_num: int, session_id: int, request_data: bytes) -> bytes:
+        if self._echoed_legacy and not self._legitimated:
+            return self._build_error_response(seq_num, session_id, FunctionCode.GET_MULTI_VARIABLES)
+        return super()._handle_get_multi_variables(seq_num, session_id, request_data)
 
 
 def certificate(directory: str) -> tuple[str, str]:
@@ -190,6 +226,8 @@ def main() -> None:
     parser.add_argument("--reset-wrong-key", action="store_true", help="close the connection on a wrong SessionKey")
     parser.add_argument("--blob-key-signs", action="store_true",
                         help="verify frames with KEY2 itself, as a CPU 1215C on FW V4.0 does (s7commplus-python#335)")
+    parser.add_argument("--high-oms", action="store_true",
+                        help="report SystemOMS 897 and take a password only after an echo of 704 (s7commplus-python#353)")
     args = parser.parse_args()
 
     options: dict[str, object] = {"protocol_version": ProtocolVersion(args.version), "max_response_pdu": args.max_pdu}
@@ -210,7 +248,7 @@ def main() -> None:
         session_key = KEY2 if args.blob_key_signs else derive_session_key(KEY2, CHALLENGE)
         options["session_key"] = session_key
         options["renewal_session_keys"] = [session_key] * 8
-        keyed = SessionKeyServer(**options)  # type: ignore[arg-type]
+        keyed = (HighOmsServer if args.high_oms else SessionKeyServer)(**options)  # type: ignore[arg-type]
         keyed.advertise = args.advertise
         keyed.reset_wrong_key = args.reset_wrong_key
         keyed.v2_setup_qualifier = args.blob_key_signs

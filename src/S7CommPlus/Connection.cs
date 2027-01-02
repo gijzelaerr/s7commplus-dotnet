@@ -164,7 +164,7 @@ internal sealed class Connection {
             }
             bool accepted;
             try {
-                accepted = await WithinAsync(options.RequestTimeout, "Session setup", limit => SetupSessionAsync(overrideValue, limit),
+                accepted = await WithinAsync(options.RequestTimeout, "Session setup", limit => SetupSessionAsync(overrideValue, !string.IsNullOrEmpty(password), limit),
                         cancellationToken).ConfigureAwait(false);
             } catch (S7CommPlusException e) when (overrideValue != null) {
                 throw new CandidateRejectedException("Session failed while trying SessionKey candidate " + overrideValue, e);
@@ -397,7 +397,7 @@ internal sealed class Connection {
                 SessionKey.KeyId(handshake.SessionKey), SessionKey.SymmetricKeyFlags(handshake.Family), handshake.Blob);
     }
 
-    private async Task<bool> SetupSessionAsync(string? overrideValue, CancellationToken cancellationToken) {
+    private async Task<bool> SetupSessionAsync(string? overrideValue, bool legitimates, CancellationToken cancellationToken) {
         SessionKey.Handshake? handshake;
         try {
             handshake = SessionKeyHandshake(overrideValue);
@@ -408,6 +408,9 @@ internal sealed class Connection {
         byte[] version = ServerSessionVersion!;
         if (handshake != null && handshake.Family == KeyFamily.PLCSIM) {
             version = Requests.PatchPlcsimSessionVersion(version);
+        } else if (handshake != null && legitimates) {
+            // Newer firmware refuses a password unless the echo carries a legacy SystemOMS.
+            version = Requests.LegacySystemOmsEcho(version);
         }
         // TIA Portal sends the V2 qualifier when the blob's key signs; that CPU is only tested with it.
         int qualifierVersion = handshake != null && BlobKeySigns() ? Protocol.V2 : ProtocolVersion;

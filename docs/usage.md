@@ -238,6 +238,8 @@ CpuIdentification id = await client.GetIdentificationAsync(); // I&M data, modul
 DateTimeOffset now = await client.GetClockAsync();
 await client.SetClockAsync(DateTimeOffset.UtcNow);
 await client.StopCpuAsync(waitFor: TimeSpan.FromSeconds(5)); // and StartCpuAsync
+string? station = await client.GetStationNameAsync();          // "PLC_1"
+NetworkParameters network = await client.GetNetworkParametersAsync(); // IP address, mask, router, PROFINET device name
 CycleTime cycle = await client.GetCycleTimeAsync();
 MemoryUsage memory = await client.GetMemoryUsageAsync();
 CommunicationLimits limits = await client.GetCommunicationLimitsAsync();
