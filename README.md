@@ -9,8 +9,8 @@ Microsoft.Extensions.Logging.Abstractions.
 
 It is a port of the Python [s7commplus-python](https://github.com/gijzelaerr/s7commplus-python) client,
 with the same features: plain, SessionKey and TLS sessions, password legitimation, data block and
-tag access, browsing, typed values, subscriptions, alarms, and CPU state, identification and
-clock. Its decoders are checked against the
+tag access, browsing, typed values, subscriptions, alarms with their text lists, program folders,
+data block snapshots, trace jobs, and CPU state, identification, clock, cycle time and memory. Its decoders are checked against the
 [s7commplus-lean](https://github.com/gijzelaerr/s7commplus-lean) conformance corpus.
 
 > [!WARNING]

@@ -228,9 +228,9 @@ public sealed partial class S7CommPlusClient : IAsyncDisposable {
                 return false;
             }
             if (router.HasSubscriptions) {
-                throw new S7CommPlusConnectionLostException("Connection lost while data or alarm subscriptions depend on the "
+                throw new S7CommPlusConnectionLostException("Connection lost while subscriptions or block watches depend on the "
                         + "session; auto-reconnect does not rebuild it silently. Call ReconnectAsync, then ResubscribeAsync (or "
-                        + "ForgetLostSubscriptions) and make alarm subscriptions again.", lost);
+                        + "ForgetLostSubscriptions) and make alarm subscriptions and block watches again.", lost);
             }
             if (lastAutoReconnect is long last
                     && Environment.TickCount64 - last < options.AutoReconnectMinInterval.TotalMilliseconds) {

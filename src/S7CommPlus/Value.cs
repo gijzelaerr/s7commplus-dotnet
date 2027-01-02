@@ -33,7 +33,7 @@ internal interface Value {
         }
     }
 
-    /// <summary>Flags <c>0x10</c>: a count and fixed-size elements, kept as their bytes.</summary>
+    /// <summary>Flags <c>0x10</c>, <c>0x20</c> or <c>0x90</c>: a count and fixed-size elements, kept as their bytes.</summary>
     internal sealed record Array(int Datatype, byte[] Elements) : Value {
 
         public int Count() {
@@ -106,12 +106,12 @@ internal interface Value {
 
     /// <summary>
     /// Decodes a scalar value (flags <c>0x00</c> or <c>0x80</c>), a fixed-size array or an array
-    /// of BLOBs (flags <c>0x10</c> or <c>0x90</c>), or a sparse array of BLOBs or WSTRINGs (flags
+    /// of BLOBs (flags <c>0x10</c>, <c>0x20</c> or <c>0x90</c>), or a sparse array of BLOBs or WSTRINGs (flags
     /// <c>0x40</c>).
     /// </summary>
     public static Value Decode(ByteReader input) {
         int flags = input.Peek();
-        if (flags == 0x10 || flags == 0x90) {
+        if (flags == 0x10 || flags == 0x20 || flags == 0x90) { // 0x20: an S7-1500 sends its project languages so
             input.U8();
             int datatype = input.U8();
             if (datatype == DataType.BLOB) {

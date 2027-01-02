@@ -18,6 +18,7 @@ FIELDS = [
     "name", "number", "language", "load_memory", "work_memory", "block_modified_ns", "interface_modified_ns",
     "data_modified_ns", "last_loaded_ns", "title", "comment", "author", "family", "user_defined_id", "version",
     "block_type", "db_kind", "db_type_name", "db_type_number", "datablock_type", "type_info_rid",
+    "is_failsafe",
 ]
 REPLIES = {
     "global_db10": 0x8A0E000A,
@@ -33,6 +34,8 @@ def text(value: object) -> str:
         return "-"
     if isinstance(value, dict):
         return "|".join(f"{key}={item}" for key, item in value.items())
+    if isinstance(value, bool):
+        return str(value).lower()
     return str(value)
 
 

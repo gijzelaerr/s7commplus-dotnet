@@ -180,8 +180,27 @@ internal static class Requests {
 
     /// <summary>GetVarSubstreamed of one address of an object (s7commplus <c>_build_get_var_substreamed_payload</c>).</summary>
     public static byte[] GetVarSubstreamedPayload(long objectId, long address) {
-        return new ByteWriter().U32(objectId).Bytes(0x20, DataType.UDINT, 0x01).VlqU32(address)
-                .Bytes(ObjectQualifier(0, Protocol.V2)).U16(1).U32(0).ToByteArray();
+        return GetVarSubstreamedPayload(objectId, [address]);
+    }
+
+    private static ByteWriter SubstreamedAddress(long objectId, List<long> address) {
+        ByteWriter output = new ByteWriter().U32(objectId).Bytes(0x20, DataType.UDINT).VlqU32(address.Count);
+        foreach (long id in address) {
+            output.VlqU32(id);
+        }
+        return output.Bytes(ObjectQualifier(0, Protocol.V2)).U16(1);
+    }
+
+    /// <summary>
+    /// GetVarSubstreamed of an address that goes on below the variable, as TIA Portal reads the values of a data block.
+    /// </summary>
+    public static byte[] GetVarSubstreamedPayload(long objectId, List<long> address) {
+        return SubstreamedAddress(objectId, address).U32(0).ToByteArray();
+    }
+
+    /// <summary>SetVarSubstreamed of an encoded value to such an address (s7commplus <c>_build_set_var_substreamed_payload</c>).</summary>
+    public static byte[] SetVarSubstreamedPayload(long objectId, List<long> address, byte[] value) {
+        return SubstreamedAddress(objectId, address).Bytes(value).U32(0).ToByteArray();
     }
 
     /// <summary>SetVariable of an encoded value to an address of an object (s7commplus <c>_build_set_variable_payload</c>).</summary>

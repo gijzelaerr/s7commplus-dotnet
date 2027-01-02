@@ -60,7 +60,7 @@ internal static class ObjectTree {
             case DataType.UDINT: case DataType.AID: case DataType.DWORD: case DataType.RID:
                 return J.LongToString(bits);
             case DataType.SINT:
-                return J.LongToString((byte) bits);
+                return J.LongToString((sbyte) bits);
             case DataType.INT:
                 return J.LongToString((short) bits);
             case DataType.DINT: case DataType.LINT: case DataType.TIMESPAN:

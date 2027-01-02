@@ -96,12 +96,12 @@ public class AlarmTest {
     public void InterpolatesAssociatedValuesAsPython() {
         List<Alarms.Blob> values = J.ListOf(new Alarms.Blob(0x02000008L, Unhex("40200000")), new Alarms.Blob(0x02000007L, Unhex("fffffff9")),
                 new Alarms.Blob(0x02000001L, Unhex("01")), new Alarms.Blob(0x0200003eL, Unhex("0005000200680069")));
-        Assert.Equal("v= 2.50", Alarms.Interpolate("v=@0%5.2f@", values));
-        Assert.Equal("-7 -7 -7", Alarms.Interpolate("@1%d@ @1%x@ @1%s@", values));
-        Assert.Equal("True", Alarms.Interpolate("@2%s@", values));
-        Assert.Equal("hi!", Alarms.Interpolate("@3%s@!", values));
-        Assert.Equal("@9%d@", Alarms.Interpolate("@9%d@", values));
-        Assert.Equal("2", Alarms.Interpolate("@0%d@", values));
-        Assert.Equal("-7.000000", Alarms.Interpolate("@1%f@", values));
+        Assert.Equal("v= 2.50", AlarmTextFiller.Fill("v=@0%5.2f@", values, null, 0));
+        Assert.Equal("-7 fffffff9 -7", AlarmTextFiller.Fill("@1%d@ @1%x@ @1%s@", values, null, 0));
+        Assert.Equal("True", AlarmTextFiller.Fill("@2%s@", values, null, 0));
+        Assert.Equal("hi!", AlarmTextFiller.Fill("@3%s@!", values, null, 0));
+        Assert.Equal("@9%d@", AlarmTextFiller.Fill("@9%d@", values, null, 0));
+        Assert.Equal("2", AlarmTextFiller.Fill("@0%d@", values, null, 0));
+        Assert.Equal("-7.000000", AlarmTextFiller.Fill("@1%f@", values, null, 0));
     }
 }

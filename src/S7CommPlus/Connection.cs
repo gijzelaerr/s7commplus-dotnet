@@ -696,7 +696,7 @@ internal sealed class Connection {
     /// </summary>
     internal int RequestFrameOverhead => 4 + 14 + (UsesIntegrityId ? 5 : 0) + (sessionKey != null ? 33 : 0) + 4;
 
-    private bool UsesIntegrityId => withIntegrityId && (ProtocolVersion >= Protocol.V2 || sessionKey != null);
+    internal bool UsesIntegrityId => withIntegrityId && (ProtocolVersion >= Protocol.V2 || sessionKey != null);
 
     /// <summary>A request frame: V3 sealed with HMAC-SHA256 under the SessionKey, else the session's version.</summary>
     private byte[] RequestFrame(byte[] request) {
@@ -910,15 +910,15 @@ internal sealed class Connection {
 
     /// <summary>
     /// Whether a SessionKey reply carries its IntegrityId after the body rather than before it
-    /// (s7commplus <c>_integrity_id_follows_body</c>): every PLCSIM reply, GetVarSubstreamed on
-    /// both real families, the S7-1500's write-class replies, and an S7-1200's CreateObject,
+    /// (s7commplus <c>_integrity_id_follows_body</c>): every PLCSIM reply, GetVarSubstreamed and
+    /// SetVarSubstreamed on both real families, the S7-1500's write-class replies, and an S7-1200's CreateObject,
     /// SetMultiVariables and SetVariable replies.
     /// </summary>
     internal static bool IntegrityIdFollowsBody(KeyFamily family, int function) {
         if (family == KeyFamily.PLCSIM) {
             return true;
         }
-        if (function == Protocol.Function.GET_VAR_SUBSTREAMED) {
+        if (function == Protocol.Function.GET_VAR_SUBSTREAMED || function == Protocol.Function.SET_VAR_SUBSTREAMED) {
             return true;
         }
         if (family == KeyFamily.S7_1500) {

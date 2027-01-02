@@ -100,4 +100,37 @@ public sealed partial class S7CommPlusClient {
             return true;
         }, cancellationToken);
     }
+
+    private async Task<Dictionary<int, System.Numerics.BigInteger>> ReadVariablesAsync(Func<int, byte[]> payload, int count, string? operation,
+            CancellationToken cancellationToken) {
+        Connection session = Session();
+        return CpuUsage.Variables(await session.SendRequestAsync(Protocol.Function.GET_MULTI_VARIABLES, payload(session.QualifierVersion), 4,
+                cancellationToken).ConfigureAwait(false), count, operation);
+    }
+
+    private Task<Dictionary<int, System.Numerics.BigInteger>> ReadVariablesAsync(long target, long[] variables, string? operation,
+            CancellationToken cancellationToken) {
+        return ReadVariablesAsync(version => CpuUsage.VariablesPayload(target, variables, version), variables.Length, operation, cancellationToken);
+    }
+
+    /// <summary>The cycle times that TIA Portal's "Online &amp; diagnostics" shows.</summary>
+    public Task<CycleTime> GetCycleTimeAsync(CancellationToken cancellationToken = default) {
+        return RetryingAsync(async token => CpuUsage.ToCycleTime(await ReadVariablesAsync(Protocol.Ids.NATIVE_THE_CPU_EXEC_UNIT_RID,
+                CpuUsage.CYCLE_TIME_VARIABLES, "Read of the cycle time", token).ConfigureAwait(false)), cancellationToken);
+    }
+
+    /// <summary>The memories that TIA Portal's "Online &amp; diagnostics" shows.</summary>
+    public Task<MemoryUsage> GetMemoryUsageAsync(CancellationToken cancellationToken = default) {
+        return RetryingAsync(async token => CpuUsage.ToMemoryUsage(
+                await ReadVariablesAsync(PlcInfo.NATIVE_THE_CPU_COMMON_RID, CpuUsage.MEMORY_VARIABLES, "Read of the memory usage", token)
+                        .ConfigureAwait(false),
+                await ReadVariablesAsync(CpuUsage.NATIVE_THE_CARD_READER_WRITER_RID, CpuUsage.MEMORY_CARD_VARIABLES, null, token)
+                        .ConfigureAwait(false)), cancellationToken);
+    }
+
+    /// <summary>How many tags a request may hold and how many subscriptions the CPU has, in use and free.</summary>
+    public Task<CommunicationLimits> GetCommunicationLimitsAsync(CancellationToken cancellationToken = default) {
+        return RetryingAsync(async token => CpuUsage.ToLimits(await ReadVariablesAsync(CpuUsage.LimitsPayload, CpuUsage.LIMIT_VARIABLES.Length,
+                "Read of the communication limits", token).ConfigureAwait(false)), cancellationToken);
+    }
 }

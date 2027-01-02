@@ -36,7 +36,9 @@ internal static class Alarms {
     internal const long SUBSCRIPTION_DELAY_TIME = 1050;
 
     internal static readonly System.Text.RegularExpressions.Regex S7_1200_ORDER_NUMBER = new("(?:^|;)\\s*(?:6ES7|6AG1) 21\\d-");
-    private static readonly System.Text.RegularExpressions.Regex ASSOCIATED_VALUE_TOKEN = new("@(\\d+)(%[^@]+)@");
+
+    /// <summary>The language id of alarm texts that hold for every language.</summary>
+    private const long INVARIANT_LANGUAGE = 127;
 
     /// <summary>The texts of one alarm in one language (a Windows LCID, such as 1033 for US English).</summary>
     public sealed record AlarmText(long LanguageId, string InfoText, string Text, List<string> AdditionalTexts) {
@@ -427,74 +429,36 @@ internal static class Alarms {
         return null;
     }
 
-    /// <summary>Replaces <c>@&lt;index&gt;&lt;format&gt;@</c> tokens with the associated values, as Python's <c>%</c>.</summary>
-    internal static string Interpolate(string text, List<Blob> values) {
-        return ASSOCIATED_VALUE_TOKEN.Replace(text, m => {
-            string replacement = m.Groups[0].Value;
-            int index;
-            try {
-                index = J.ParseInt(m.Groups[1].Value);
-            } catch (FormatException) {
-                index = int.MaxValue;
-            }
-            if (index < values.Count) {
-                object value = AssociatedValue(values[index]);
-                if (value != null) {
-                    try {
-                        object arg = value is bool flag ? (flag ? "True" : "False") : value;
-                        string format = m.Groups[2].Value;
-                        if (format.JEndsWith("d") || format.JEndsWith("i")) {
-                            format = format.JSubstring(0, format.Length - 1) + "d";
-                            if (arg is double d) {
-                                arg = (long) d;
-                            }
-                        } else if (format.JMatches(".*[eEfFgG]") && arg is long l) {
-                            arg = (double) l;
-                        }
-                        if (format.JMatches(".*[xXo]") && arg is long negative && negative < 0) {
-                            replacement = "-" + J.Format(format, -negative); // as Python
-                        } else {
-                            replacement = J.Format(format, arg);
-                        }
-                    } catch (Exception e) when (e is FormatException || e is InvalidCastException || e is IndexOutOfRangeException) {
-                        replacement = m.Groups[0].Value;
-                    }
-                }
-            }
-            return replacement;
-        });
-    }
-
-    private static Dictionary<long, AlarmText> Texts(object value, HashSet<long> languages, List<Blob> associated) {
+    private static Dictionary<long, AlarmText> Texts(object value, HashSet<long> languages, List<Blob> associated, TextLists lists) {
         Dictionary<long, Dictionary<long, string>> grouped = new();
         if (value is not Dictionary<long, object> map) {
             return new Dictionary<long, AlarmText>();
         }
-        foreach (KeyValuePair<long, object> e in map) {
-            if (e.Value is not Blob blob) {
+        foreach ((long key, object text) in map) {
+            if (text is not Blob blob) {
                 continue;
             }
-            long key = e.Key;
             long language = key >>> 16;
-            long textId = key & 0xffff;
+            if (!grouped.TryGetValue(language, out var byId)) {
+                grouped[language] = byId = new Dictionary<long, string>();
+            }
+            byId[key & 0xffff] = Encoding.UTF8.GetString(blob.Value);
+        }
+        if (lists != null && grouped.TryGetValue(INVARIANT_LANGUAGE, out var invariant)) {
+            foreach (int language in lists.Languages) { // only text lists translate the texts for every language
+                grouped.TryAdd(language, invariant);
+            }
+        }
+        Dictionary<long, AlarmText> result = new();
+        foreach ((long language, Dictionary<long, string> byId) in grouped) {
             if (languages != null && !languages.Contains(language)) {
                 continue;
             }
-            string text = Encoding.UTF8.GetString(blob.Value);
-            if (!grouped.TryGetValue(language, out var byId)) {
-                byId = new Dictionary<long, string>();
-                grouped[language] = byId;
+            List<string> filled = new();
+            for (long id = 1; id < 12; id++) {
+                filled.Add(AlarmTextFiller.Fill(byId.GetOrDefault(id, ""), associated, lists, language));
             }
-            byId[textId] = Interpolate(text, associated);
-        }
-        Dictionary<long, AlarmText> result = new();
-        foreach (KeyValuePair<long, Dictionary<long, string>> e in grouped.EntrySet()) {
-            List<string> additional = new();
-            for (long i = 3; i < 12; i++) {
-                additional.Add(e.GetValue().GetOrDefault(i, ""));
-            }
-            result.Put(e.GetKey(), new AlarmText(e.GetKey(), e.GetValue().GetOrDefault(1L, ""), e.GetValue().GetOrDefault(2L, ""),
-                    additional));
+            result[language] = new AlarmText(language, filled[0], filled[1], filled[2..]);
         }
         return result;
     }
@@ -512,7 +476,7 @@ internal static class Alarms {
         return 0;
     }
 
-    private static Alarm ToAlarm(Obj obj, HashSet<long> languages) {
+    private static Alarm ToAlarm(Obj obj, HashSet<long> languages, TextLists lists) {
         Dictionary<long, object> attrs = obj.Attributes;
         long stateId = attrs.ContainsKey(ALARM_DAI_COMING) ? ALARM_DAI_COMING : ALARM_DAI_GOING;
         object stateValue = attrs.Get(stateId);
@@ -545,22 +509,22 @@ internal static class Alarms {
                 Number(attrs.Get(ALARM_DAI_DOMAIN)), Number(attrs.Get(ALARM_DAI_MESSAGE_TYPE)),
                 Number(attrs.Get(ALARM_DAI_SEQUENCE_COUNTER)), name == null ? "" : name.ToString(), stateName, timestamp, acknowledge,
                 hmi is Blob ? ((Blob) hmi).Value : new byte[0], J.ListCopyOf(associatedValues),
-                Texts(attrs.Get(ALARM_DAI_TEXTS), languages, associated));
+                Texts(attrs.Get(ALARM_DAI_TEXTS), languages, associated, lists));
     }
 
-    private static List<Alarm> ToAlarms(List<Obj> objects, IEnumerable<long>? languageIds) {
+    private static List<Alarm> ToAlarms(List<Obj> objects, IEnumerable<long>? languageIds, TextLists? lists) {
         HashSet<long> languages = languageIds == null ? null : J.SetCopyOf(languageIds);
         List<Alarm> result = new();
         foreach (Obj obj in objects) {
             if (obj.ClassId == ALARM_DAI_CLASS_RID) {
-                result.Add(ToAlarm(obj, languages));
+                result.Add(ToAlarm(obj, languages, lists));
             }
         }
         return result;
     }
 
-    /// <summary>The alarms of an alarm EXPLORE reply, with texts in <c>languageIds</c> (all when null).</summary>
-    public static List<Alarm> ParseExplore(byte[] reply, IEnumerable<long>? languageIds) {
+    /// <summary>The alarms of an alarm EXPLORE reply, with texts in <c>languageIds</c> (all when null) and those of text lists filled in.</summary>
+    public static List<Alarm> ParseExplore(byte[] reply, IEnumerable<long>? languageIds, TextLists? lists = null) {
         int offset = Replies.CheckReturnValue(reply, "Alarm browse");
         try {
             Cursor input = new Cursor(reply, offset);
@@ -571,14 +535,14 @@ internal static class Alarms {
             while (input.offset < reply.Length && (reply[input.offset] & 0xff) != 0xa1) {
                 input.Vlq(); // the IntegrityId of V2+ replies
             }
-            return ToAlarms(Objects(input), languageIds);
+            return ToAlarms(Objects(input), languageIds, lists);
         } catch (Exception e) when (e is not S7CommPlusException) {
             throw new S7CommPlusException("Alarm browse response is truncated or malformed: " + e.Message, e);
         }
     }
 
     /// <summary>An alarm notification (from its opcode on).</summary>
-    public static Notification ParseNotification(byte[] data, IEnumerable<long>? languageIds) {
+    public static Notification ParseNotification(byte[] data, IEnumerable<long>? languageIds, TextLists? lists = null) {
         try {
             Cursor input = new Cursor(data, 0);
             if (input.U8() != Protocol.OPCODE_NOTIFICATION) {
@@ -609,7 +573,7 @@ internal static class Alarms {
                 if (rv != 0x81) {
                     throw DecodeException.Invalid(J.Format("unsupported alarm notification return value 0x%x", rv));
                 }
-                alarms = ToAlarms(Objects(input), languageIds);
+                alarms = ToAlarms(Objects(input), languageIds, lists);
                 if (subscriptionId == 0) {
                     subscriptionId = alarmSubscriptionId;
                 }

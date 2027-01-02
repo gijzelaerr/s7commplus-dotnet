@@ -271,8 +271,8 @@ public sealed partial class S7CommPlusClient {
     // --- Alarms --------------------------------------------------------------------------------
 
     /// <summary>
-    /// Subscribes to the alarms of the PLC. Read them with <see cref="ReadAlarmNotificationsAsync"/> or
-    /// <see cref="ReceiveAlarmNotificationAsync"/>. After a reconnect it must be made again.
+    /// Subscribes to the alarms of the PLC. Read them with <see cref="ReadAlarmNotificationsAsync(CancellationToken)"/> or
+    /// <see cref="ReceiveAlarmNotificationAsync(TimeSpan, CancellationToken)"/>. After a reconnect it must be made again.
     /// </summary>
     /// <returns>The id of the subscription.</returns>
     public Task<uint> SubscribeAlarmsAsync(AlarmSubscriptionOptions? options = null, CancellationToken cancellationToken = default) {
@@ -309,20 +309,36 @@ public sealed partial class S7CommPlusClient {
     /// <exception cref="S7CommPlusTimeoutException">None came in time.</exception>
     /// <exception cref="S7CommPlusConnectionLostException">The session ended.</exception>
     public Task<AlarmNotification> ReceiveAlarmNotificationAsync(TimeSpan timeout, CancellationToken cancellationToken = default) {
+        return ReceiveAlarmNotificationAsync(timeout, null, cancellationToken);
+    }
+
+    /// <summary>
+    /// The next notification of the alarm subscriptions, with the texts of text lists filled in; see
+    /// <see cref="GetAlarmsAsync(IReadOnlyCollection{int}?, TextLists?, CancellationToken)"/>.
+    /// </summary>
+    /// <exception cref="S7CommPlusTimeoutException">None came in time.</exception>
+    /// <exception cref="S7CommPlusConnectionLostException">The session ended.</exception>
+    public Task<AlarmNotification> ReceiveAlarmNotificationAsync(TimeSpan timeout, TextLists? textLists,
+            CancellationToken cancellationToken = default) {
         return ReceiveAsync(() => {
             if (router.PopAlarms() is not byte[] frame) {
                 return null;
             }
-            Alarms.Notification raw = Alarms.ParseNotification(frame, null);
+            Alarms.Notification raw = Alarms.ParseNotification(frame, null, textLists);
             return new AlarmNotification((uint) raw.SubscriptionId, (uint) raw.SequenceNumber, raw.Alarms.Select(ToAlarm).ToList());
         }, timeout, cancellationToken);
     }
 
     /// <summary>The notifications of the alarm subscriptions as they come; see <see cref="ReadNotificationsAsync"/>.</summary>
-    public async IAsyncEnumerable<AlarmNotification> ReadAlarmNotificationsAsync(
+    public IAsyncEnumerable<AlarmNotification> ReadAlarmNotificationsAsync(CancellationToken cancellationToken = default) {
+        return ReadAlarmNotificationsAsync(null, cancellationToken);
+    }
+
+    /// <summary>The notifications of the alarm subscriptions as they come, with the texts of text lists filled in.</summary>
+    public async IAsyncEnumerable<AlarmNotification> ReadAlarmNotificationsAsync(TextLists? textLists,
             [EnumeratorCancellation] CancellationToken cancellationToken = default) {
         while (true) {
-            yield return await ReceiveAlarmNotificationAsync(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+            yield return await ReceiveAlarmNotificationAsync(Timeout.InfiniteTimeSpan, textLists, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -330,10 +346,22 @@ public sealed partial class S7CommPlusClient {
     /// <param name="languages">The languages of the texts, as Windows LCIDs; null for all.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     public Task<IReadOnlyList<Alarm>> GetAlarmsAsync(IReadOnlyCollection<int>? languages = null, CancellationToken cancellationToken = default) {
+        return GetAlarmsAsync(languages, null, cancellationToken);
+    }
+
+    /// <summary>
+    /// The alarms that are active now, with the texts of text lists filled in. Without the lists such a token stays in the
+    /// text. An alarm whose texts hold for every language has them in each language of the lists.
+    /// </summary>
+    /// <param name="languages">The languages of the texts, as Windows LCIDs; null for all.</param>
+    /// <param name="textLists">What <see cref="GetTextListsAsync"/> returned.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    public Task<IReadOnlyList<Alarm>> GetAlarmsAsync(IReadOnlyCollection<int>? languages, TextLists? textLists,
+            CancellationToken cancellationToken = default) {
         return RetryingAsync<IReadOnlyList<Alarm>>(async token => {
             byte[] reply = await Session().SendRequestAsync(Protocol.Function.EXPLORE, Alarms.ExploreRequest(), 5, token)
                     .ConfigureAwait(false);
-            return Alarms.ParseExplore(reply, languages?.Select(lcid => (long) lcid)).Select(ToAlarm).ToList();
+            return Alarms.ParseExplore(reply, languages?.Select(lcid => (long) lcid), textLists).Select(ToAlarm).ToList();
         }, cancellationToken);
     }
 

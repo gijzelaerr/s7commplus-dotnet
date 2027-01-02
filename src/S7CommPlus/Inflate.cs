@@ -179,10 +179,14 @@ internal static class Inflate
         return (Huffman.Build(lengths, false)!, Huffman.Build(dists, false)!);
     }
 
-    private static void Codes(Huffman lit, Huffman dist, BitReader b, List<byte> history)
+    private static void Codes(Huffman lit, Huffman dist, BitReader b, List<byte> history, int limit)
     {
         while (true)
         {
+            if (history.Count > limit)
+            {
+                throw new InvalidException("too much output");
+            }
             int sym = lit.Decode(b);
             if (sym < 256)
             {
@@ -314,6 +318,10 @@ internal static class Inflate
         }
         if (at + 4 + n > b.Length)
         {
+            for (int i = at + 4; i < b.Length; i++) // for OpenEnded
+            {
+                history.Add(b.ByteAt(i));
+            }
             throw new TruncatedException();
         }
         for (int i = 0; i < n; i++)
@@ -332,8 +340,14 @@ internal static class Inflate
     /// </summary>
     public static (byte[] Output, int Consumed) Raw(byte[] data, int start, int end, byte[] dictionary)
     {
-        var b = new BitReader(data, start, end);
         var history = new List<byte>(dictionary);
+        int consumed = Raw(new BitReader(data, start, end), history, int.MaxValue);
+        return (history.GetRange(dictionary.Length, history.Count - dictionary.Length).ToArray(), consumed);
+    }
+
+    /// <summary>Appends what the stream holds to <paramref name="history"/>, which keeps the output so far when it throws.</summary>
+    private static int Raw(BitReader b, List<byte> history, int limit)
+    {
         while (true)
         {
             int last = b.Bit();
@@ -345,13 +359,13 @@ internal static class Inflate
                 case 1:
                 {
                     var (lit, dist) = FixedCodes();
-                    Codes(lit, dist, b, history);
+                    Codes(lit, dist, b, history, limit);
                     break;
                 }
                 case 2:
                 {
                     var (lit, dist) = DynamicCodes(b);
-                    Codes(lit, dist, b, history);
+                    Codes(lit, dist, b, history, limit);
                     break;
                 }
                 default:
@@ -359,9 +373,34 @@ internal static class Inflate
             }
             if (last == 1)
             {
-                return (history.GetRange(dictionary.Length, history.Count - dictionary.Length).ToArray(), b.AlignedByte);
+                return b.AlignedByte;
             }
         }
+    }
+
+    /// <summary>
+    /// Inflates a zlib stream (RFC 1950, no preset dictionary) that may end early, before its last block or its
+    /// checksum; a checksum that is there must match. Refuses more output than <paramref name="limit"/>.
+    /// </summary>
+    public static byte[] OpenEnded(byte[] data, int limit)
+    {
+        CheckHeader(data, 0);
+        var history = new List<byte>();
+        int trailer;
+        try
+        {
+            trailer = 2 + Raw(new BitReader(data, 2, data.Length), history, limit);
+        }
+        catch (TruncatedException)
+        {
+            return history.ToArray();
+        }
+        byte[] output = history.ToArray();
+        if (trailer + 4 <= data.Length)
+        {
+            CheckTrailer(data, trailer, output);
+        }
+        return output;
     }
 
     /// <summary>The Adler-32 checksum of <c>data[offset, offset + length)</c>.</summary>
@@ -376,11 +415,7 @@ internal static class Inflate
         return b << 16 | a;
     }
 
-    /// <summary>
-    /// Inflates the zlib stream (RFC 1950, no preset dictionary) at <paramref name="start"/>: the header is checked,
-    /// and the Adler-32 trailer must be present and match.
-    /// </summary>
-    public static byte[] Zlib(byte[] data, int start)
+    private static void CheckHeader(byte[] data, int start)
     {
         if (data.Length - start < 2)
         {
@@ -395,17 +430,31 @@ internal static class Inflate
         {
             throw new InvalidException("stream needs a dictionary");
         }
+    }
+
+    private static void CheckTrailer(byte[] data, int trailer, byte[] output)
+    {
+        long expected = (long)data[trailer] << 24 | (long)data[trailer + 1] << 16 | (long)data[trailer + 2] << 8 | data[trailer + 3];
+        if (Adler32(output, 0, output.Length) != expected)
+        {
+            throw new InvalidException("incorrect data check");
+        }
+    }
+
+    /// <summary>
+    /// Inflates the zlib stream (RFC 1950, no preset dictionary) at <paramref name="start"/>: the header is checked,
+    /// and the Adler-32 trailer must be present and match.
+    /// </summary>
+    public static byte[] Zlib(byte[] data, int start)
+    {
+        CheckHeader(data, start);
         var (output, consumed) = Raw(data, start + 2, data.Length, Array.Empty<byte>());
         int trailer = start + 2 + consumed;
         if (trailer + 4 > data.Length)
         {
             throw new TruncatedException();
         }
-        long expected = (long)data[trailer] << 24 | (long)data[trailer + 1] << 16 | (long)data[trailer + 2] << 8 | data[trailer + 3];
-        if (Adler32(output, 0, output.Length) != expected)
-        {
-            throw new InvalidException("incorrect data check");
-        }
+        CheckTrailer(data, trailer, output);
         return output;
     }
 }
