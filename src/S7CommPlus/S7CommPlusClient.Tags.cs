@@ -81,11 +81,9 @@ public sealed partial class S7CommPlusClient {
         }
         List<TypeInfoTree.Node> roots = new();
         List<ProgramObjectEntry> blocks = await DataBlockEntriesAsync(cancellationToken).ConfigureAwait(false);
-        foreach (ProgramObjectEntry block in blocks) {
-            if (block.Number is null or 0 || block.Rid == 0) {
-                continue;
-            }
-            long typeInfoRid = await TypeInfoRidAsync(block.Rid, cancellationToken).ConfigureAwait(false);
+        List<ProgramObjectEntry> numbered = blocks.Where(block => block.Number is not (null or 0) && block.Rid != 0).ToList();
+        List<long> typeInfoRids = await TypeInfoRidsAsync(numbered.Select(block => block.Rid).ToList(), cancellationToken).ConfigureAwait(false);
+        foreach ((ProgramObjectEntry block, long typeInfoRid) in numbered.Zip(typeInfoRids)) {
             if (typeInfoRid != 0) { // 0: a data block in load memory only
                 roots.Add(TypeInfoTree.Node.Root(block.Name, block.Rid, typeInfoRid));
             }
@@ -126,10 +124,27 @@ public sealed partial class S7CommPlusClient {
         return blocks.Select(block => Invariant($"{block.Name}\0{block.Number ?? 0}\0{block.Rid}")).Order(StringComparer.Ordinal).ToList();
     }
 
-    /// <summary>A data block's type-info RID, the value of its LID 1; 0 when it has none.</summary>
-    private async Task<long> TypeInfoRidAsync(long dbRid, CancellationToken cancellationToken) {
-        byte[]? raw = (await ReadSymbolicCoreAsync([new SymbolicItem((uint) dbRid, [1])], cancellationToken).ConfigureAwait(false))[0];
-        return raw is {Length: >= 4} ? System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(raw) : 0;
+    /// <summary>The type-info RID of each data block, the value of its LID 1; 0 for one that has none.</summary>
+    private async Task<List<long>> TypeInfoRidsAsync(List<long> dbRids, CancellationToken cancellationToken) {
+        List<long> rids = new();
+        int most = options.MaxItemsPerRequest > 0 ? options.MaxItemsPerRequest : Math.Max(1, dbRids.Count);
+        foreach (long[] part in dbRids.Chunk(most)) {
+            IReadOnlyList<byte[]?> values = await ReadSymbolicCoreAsync(part.Select(TypeInfoItem), cancellationToken).ConfigureAwait(false);
+            if (part.Length > 1 && values.All(value => value == null)) {
+                // The PLC may have refused the request as a whole: ask for each data block alone.
+                List<byte[]?> single = new();
+                foreach (long dbRid in part) {
+                    single.AddRange(await ReadSymbolicCoreAsync([TypeInfoItem(dbRid)], cancellationToken).ConfigureAwait(false));
+                }
+                values = single;
+            }
+            rids.AddRange(values.Select(raw => raw is {Length: >= 4} ? System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(raw) : 0L));
+        }
+        return rids;
+    }
+
+    private static SymbolicItem TypeInfoItem(long dbRid) {
+        return new SymbolicItem((uint) dbRid, [1]);
     }
 
     /// <summary>The new catalog when the program changed since the last browse, else null; the caller holds the browse gate.</summary>

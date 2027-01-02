@@ -25,6 +25,8 @@
   unsigned number of its bytes.
 - An array with the flags 0x20 is read, as an S7-1500 sends its project languages.
 - A negative SINT attribute of an object is read as negative.
+- `BrowseAsync` reads the type information of all data blocks in one request per 50
+  blocks, where it sent a request for each.
 
 ## 0.3.0 (2026-12-25)
 
