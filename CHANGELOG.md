@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2027-01-02)
 
 - The client asks the PLC for no ServerSession.Role. It asked for role 1, which TIA Portal uses, and
   an S7-1200 was reported to refuse one of the two while the other is connected
@@ -20,7 +20,7 @@
   - `GetProgramStructureAsync` reads the folders the blocks are in.
   - `GetTracesAsync`, `GetStoredTracesAsync`, `CreateTraceAsync`, `SetTraceEnabledAsync`, `DeleteTraceAsync` and
     `DeleteStoredTraceAsync`, and `CreateBlockWatchAsync`, `ReceiveBlockWatchResultAsync` and `DeleteBlockWatchAsync`.
-    Installing jobs was never run on a PLC.
+    Installing these jobs, and loading a snapshot with this library, has run on the emulator only, never on a PLC.
 - Alarm texts of system diagnostics alarms, such as `@3W%d@`, are filled in, and `%x` shows a negative integer as the
   unsigned number of its bytes.
 - An array with the flags 0x20 is read, as an S7-1500 sends its project languages.
